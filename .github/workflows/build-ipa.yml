@@ -7,50 +7,38 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 多个 push 连发时只保留最新的 run，避免堆积排队
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # macOS 免费 runner 容量紧张时段，job 可能 15 分钟拿不到机器被判失败。
+  # 这里串三个相同的 attempt：前者失败后者自动接力，总有一轮撞上空档。
   build:
-    name: ${{ matrix.name }}
+    name: attempt-1
     runs-on: macos-15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: iPhone (arm64, unsigned)
-            sdk: iphoneos
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Show toolchain
-        run: |
-          xcodebuild -version
-          xcrun --sdk ${{ matrix.sdk }} --show-sdk-path
-          swift --version
-
-      - name: Generate project.pbxproj (deterministic)
-        run: |
-          python3 Tools/gen_pbxproj.py
-          git diff --stat -- XiaohaMon.xcodeproj/project.pbxproj || true
-
-      - name: Build (unsigned, device SDK)
+      - name: Build & package
+        shell: bash
         run: |
           set -o pipefail
+          python3 Tools/gen_pbxproj.py
           xcodebuild \
             -project XiaohaMon.xcodeproj \
             -target XiaohaMon \
             -configuration Release \
-            -sdk ${{ matrix.sdk }} \
+            -sdk iphoneos \
             -destination "generic/platform=iOS" \
             build \
             SYMROOT=build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=YES \
-            | xcbeautify --renderer github-actions
-
-      - name: Package .app -> unsigned .ipa
-        run: |
+            | tee build.log | tail -30
           APP="build/Release-iphoneos/XiaohaMon.app"
           test -d "$APP" || { echo "missing $APP"; exit 1; }
           rm -rf Payload XiaohaMon-unsigned.ipa
@@ -58,8 +46,6 @@ jobs:
           cp -R "$APP" Payload/XiaohaMon.app
           zip -qry XiaohaMon-unsigned.ipa Payload
           ls -lh XiaohaMon-unsigned.ipa
-          unzip -l XiaohaMon-unsigned.ipa | head -20
-
       - name: Upload artifact (unsigned IPA)
         uses: actions/upload-artifact@v4
         with:
@@ -67,13 +53,106 @@ jobs:
           path: XiaohaMon-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
-
       - name: Upload build log on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: build-logs
-          path: |
-            build/*.log
-            ~/Library/Developer/Xcode/DerivedData/**/Logs/**/*.xcactivitylog
+          name: build-log-attempt-1
+          path: build.log
+          if-no-files-found: ignore
+
+  build_retry2:
+    name: attempt-2
+    needs: build
+    if: failure()
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build & package
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 Tools/gen_pbxproj.py
+          xcodebuild \
+            -project XiaohaMon.xcodeproj \
+            -target XiaohaMon \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            build \
+            SYMROOT=build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee build.log | tail -30
+          APP="build/Release-iphoneos/XiaohaMon.app"
+          test -d "$APP" || { echo "missing $APP"; exit 1; }
+          rm -rf Payload XiaohaMon-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/XiaohaMon.app
+          zip -qry XiaohaMon-unsigned.ipa Payload
+          ls -lh XiaohaMon-unsigned.ipa
+      - name: Upload artifact (unsigned IPA)
+        uses: actions/upload-artifact@v4
+        with:
+          name: XiaohaMon-unsigned-ipa
+          path: XiaohaMon-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-attempt-2
+          path: build.log
+          if-no-files-found: ignore
+
+  build_retry3:
+    name: attempt-3
+    needs: build_retry2
+    if: failure()
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build & package
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 Tools/gen_pbxproj.py
+          xcodebuild \
+            -project XiaohaMon.xcodeproj \
+            -target XiaohaMon \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            build \
+            SYMROOT=build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee build.log | tail -30
+          APP="build/Release-iphoneos/XiaohaMon.app"
+          test -d "$APP" || { echo "missing $APP"; exit 1; }
+          rm -rf Payload XiaohaMon-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/XiaohaMon.app
+          zip -qry XiaohaMon-unsigned.ipa Payload
+          ls -lh XiaohaMon-unsigned.ipa
+      - name: Upload artifact (unsigned IPA)
+        uses: actions/upload-artifact@v4
+        with:
+          name: XiaohaMon-unsigned-ipa
+          path: XiaohaMon-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-attempt-3
+          path: build.log
           if-no-files-found: ignore

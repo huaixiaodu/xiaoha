@@ -6,3 +6,4 @@ xcuserdata/
 *.xcuserstate
 .DS_Store
 *.log
+.workbuddy-ai/

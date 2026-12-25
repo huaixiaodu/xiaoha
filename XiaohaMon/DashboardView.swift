@@ -345,7 +345,8 @@ struct DashboardView: View {
                     HStack {
                         Text("温度").font(.caption).foregroundColor(.secondary)
                         Text(state.tempsC.map { String(format: "%.0f℃", $0) }
-                            + (state.mosTempC.map { [String(format: "MOS %.0f℃", $0)] } ?? []))
+                            .joined(separator: " ")
+                            + (state.mosTempC.map { String(format: " MOS %.0f℃", $0) } ?? ""))
                             .font(.caption.monospacedDigit())
                     }
                 }

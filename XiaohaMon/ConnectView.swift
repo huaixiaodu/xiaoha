@@ -1,0 +1,364 @@
+// ConnectView.swift
+// XiaohaMon - 小哈电量助手
+//
+// 连接页：小哈锂电广播（开关 / 扫描间隔 / 绑定选择器）+ 智能BMS直连（品牌 / 扫描 / 连接）。
+//
+// SPDX-License-Identifier: GPL-3.0-only
+
+import SwiftUI
+
+struct ConnectView: View {
+    @EnvironmentObject var app: AppState
+
+    var body: some View {
+        NavigationView {
+            Form {
+                xiaohaSection
+                bmsSection
+            }
+            .navigationTitle("连接")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: Binding(
+                get: { app.xiaohaPickerOpen },
+                set: { app.setXiaohaPickerOpen($0) }
+            )) {
+                XiaohaPickerSheet()
+                    .environmentObject(app)
+            }
+            .sheet(isPresented: Binding(
+                get: { app.bmsSheetOpen },
+                set: { open in
+                    app.bmsSheetOpen = open
+                    if !open { app.stopBMSDiscovery() }
+                }
+            )) {
+                BMSPickerSheet()
+                    .environmentObject(app)
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    // MARK: 小哈区块
+
+    private var xiaohaSection: some View {
+        Section {
+            Toggle("小哈锂电广播读取", isOn: Binding(
+                get: { app.settings.xiaohaEnabled },
+                set: { enabled in
+                    var next = app.settings
+                    next.xiaohaEnabled = enabled
+                    app.settings = next
+                }
+            ))
+            if app.settings.xiaohaEnabled {
+                Picker("扫描间隔", selection: Binding(
+                    get: { Int(app.settings.xiaohaScanIntervalSec) },
+                    set: { sec in
+                        var next = app.settings
+                        next.xiaohaScanIntervalSec = Double(sec)
+                        app.settings = next
+                    }
+                )) {
+                    Text("15 秒").tag(15)
+                    Text("20 秒").tag(20)
+                    Text("30 秒").tag(30)
+                    Text("60 秒").tag(60)
+                }
+                xiaohaBindRow
+                Button {
+                    app.triggerXiaohaScanNow()
+                } label: {
+                    Label("立即扫描一次", systemImage: "arrow.triangle.2.circlepath")
+                }
+            }
+        } header: {
+            Text("小哈锂电广播")
+        } footer: {
+            Text("小哈电池通过 BLE 广播名（HBB…SOCxxx）对外公布电量，无需配对。绑定一块电池可防止路过车辆串台；电压电流需另接 BMS。")
+        }
+    }
+
+    private var xiaohaBindRow: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("绑定电池")
+                    .font(.subheadline)
+                if let prefix = app.settings.xiaohaBoundPrefix {
+                    Text(prefix)
+                        .font(.caption.monospaced())
+                        .foregroundColor(.secondary)
+                } else {
+                    Text("未绑定（自动跟随最近电池）")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            Spacer()
+            if app.settings.xiaohaBoundPrefix != nil {
+                Button("解绑", role: .destructive) {
+                    app.unbindXiaoha()
+                }
+                .buttonStyle(.borderless)
+            }
+            Button("选择") {
+                app.setXiaohaPickerOpen(true)
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    // MARK: BMS 区块
+
+    private var bmsSection: some View {
+        Section {
+            Picker("BMS 品牌", selection: Binding(
+                get: { app.bmsConfig.kind },
+                set: { kind in
+                    var next = app.bmsConfig
+                    next.kind = kind
+                    app.bmsConfig = next
+                }
+            )) {
+                ForEach(BMSKind.allCases) { kind in
+                    Text(kind.displayName).tag(kind)
+                }
+            }
+            Text(app.bmsConfig.kind.subtitle)
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            HStack {
+                statusLine
+                Spacer()
+                if app.bmsState.isConnected {
+                    Button("断开", role: .destructive) {
+                        app.disconnectBMS()
+                    }
+                    .buttonStyle(.borderless)
+                } else {
+                    Button(app.bmsConfig.isDeviceConfigured ? "重新连接" : "连接") {
+                        if app.bmsConfig.isDeviceConfigured {
+                            app.connectBMS()
+                        } else {
+                            app.openBMSPicker()
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                }
+                Button(app.bmsDiscoveryRunning ? "停止扫描" : "扫描设备") {
+                    if app.bmsDiscoveryRunning {
+                        app.stopBMSDiscovery()
+                        app.bmsSheetOpen = false
+                    } else {
+                        app.openBMSPicker()
+                    }
+                }
+                .buttonStyle(.borderless)
+            }
+
+            if !app.bmsConfig.deviceNameHint.isEmpty {
+                HStack {
+                    Text("已配对").font(.caption).foregroundColor(.secondary)
+                    Text(app.bmsConfig.deviceNameHint)
+                        .font(.caption.monospaced())
+                        .lineLimit(1)
+                    Spacer()
+                    Button("清除配对", role: .destructive) {
+                        app.resetBMSPairing()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                }
+            }
+
+            Toggle("反转电流方向", isOn: Binding(
+                get: { app.bmsConfig.invertCurrentDirection },
+                set: { invert in
+                    var next = app.bmsConfig
+                    next.invertCurrentDirection = invert
+                    app.bmsConfig = next
+                }
+            ))
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("轮询间隔")
+                    Spacer()
+                    Text(String(format: "%.1f 秒", app.bmsConfig.pollIntervalSec))
+                        .foregroundColor(.secondary)
+                }
+                Slider(
+                    value: Binding(
+                        get: { app.bmsConfig.pollIntervalSec },
+                        set: { v in
+                            var next = app.bmsConfig
+                            next.pollIntervalSec = v
+                            app.bmsConfig = next
+                        }
+                    ),
+                    in: 1.5...10.0,
+                    step: 0.5
+                )
+            }
+        } header: {
+            Text("智能 BMS / 计量模块直连")
+        } footer: {
+            Text("支持极空(JK)、嘉佰达/小象(JBD)、蚂蚁(ANT)、达锂/百衡(Daly)、天邦达、彦阳、蓝宝、陆行、里德计量器，默认自动识别。连接后实时读取电压 / 电流 / 功率 / SOC / 单体电压 / 温度（严格只读）。")
+        }
+    }
+
+    private var statusLine: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(statusColor)
+                .frame(width: 8, height: 8)
+            Text(statusText)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private var statusText: String {
+        switch app.bmsState {
+        case .disconnected: return "未连接"
+        case .scanning: return "正在搜索…"
+        case .connecting: return "正在连接…"
+        case .connected(let name): return name.isEmpty ? "已连接" : "已连接 \(name)"
+        case .reconnecting(let attempt, let reason): return "重连第\(attempt)次（\(reason)）"
+        case .error(let message): return message
+        }
+    }
+
+    private var statusColor: Color {
+        switch app.bmsState {
+        case .connected: return .green
+        case .scanning, .connecting, .reconnecting: return .orange
+        case .error: return .red
+        case .disconnected: return .gray
+        }
+    }
+}
+
+// MARK: - 小哈绑定选择器
+
+struct XiaohaPickerSheet: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationView {
+            List {
+                if app.discoveredXiaoha.isEmpty {
+                    HStack {
+                        ProgressView()
+                        Text("正在扫描附近小哈电池（广播名 HBB…SOCxxx）…")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                ForEach(app.discoveredXiaoha, id: \.devicePrefix) { reading in
+                    Button {
+                        app.bindXiaoha(reading)
+                        app.setXiaohaPickerOpen(false)
+                        dismiss()
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(reading.rawName)
+                                    .font(.body.monospaced())
+                                    .foregroundColor(.primary)
+                                Text("\(reading.rssi) dBm")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Text("\(reading.percent)%")
+                                .font(.title3.weight(.bold))
+                                .foregroundColor(socColor(reading.percent))
+                        }
+                    }
+                }
+            }
+            .navigationTitle("选择小哈电池")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") {
+                        app.setXiaohaPickerOpen(false)
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        app.triggerXiaohaScanNow()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private func socColor(_ p: Int) -> Color {
+        if p >= 60 { return .green }
+        if p >= 30 { return .orange }
+        return .red
+    }
+}
+
+// MARK: - BMS 选择器
+
+struct BMSPickerSheet: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationView {
+            List {
+                if app.discoveredBMS.isEmpty {
+                    HStack {
+                        ProgressView()
+                        Text("正在扫描…请确保 BMS 蓝牙已开启且未被他机占用")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                ForEach(app.discoveredBMS) { device in
+                    Button {
+                        app.selectBMS(device)
+                        dismiss()
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(device.name.isEmpty ? device.id : device.name)
+                                    .font(.body)
+                                    .foregroundColor(.primary)
+                                Text(device.advertisedServiceUUIDs.prefix(3).joined(separator: " · "))
+                                    .font(.caption2.monospaced())
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            if let infer = BMSDriverRegistry.inferKind(for: device) {
+                                Badge(text: infer.kind.shortBadge, color: .purple)
+                            }
+                            Text("\(device.rssi)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("选择 BMS / 计量模块")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+}

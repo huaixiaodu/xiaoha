@@ -1,0 +1,79 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iPhone (arm64, unsigned)
+            sdk: iphoneos
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk ${{ matrix.sdk }} --show-sdk-path
+          swift --version
+
+      - name: Generate project.pbxproj (deterministic)
+        run: |
+          python3 Tools/gen_pbxproj.py
+          git diff --stat -- XiaohaMon.xcodeproj/project.pbxproj || true
+
+      - name: Build (unsigned, device SDK)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project XiaohaMon.xcodeproj \
+            -target XiaohaMon \
+            -configuration Release \
+            -sdk ${{ matrix.sdk }} \
+            -destination "generic/platform=iOS" \
+            build \
+            SYMROOT=build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            | xcbeautify --renderer github-actions
+
+      - name: Package .app -> unsigned .ipa
+        run: |
+          APP="build/Release-iphoneos/XiaohaMon.app"
+          test -d "$APP" || { echo "missing $APP"; exit 1; }
+          rm -rf Payload XiaohaMon-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/XiaohaMon.app
+          zip -qry XiaohaMon-unsigned.ipa Payload
+          ls -lh XiaohaMon-unsigned.ipa
+          unzip -l XiaohaMon-unsigned.ipa | head -20
+
+      - name: Upload artifact (unsigned IPA)
+        uses: actions/upload-artifact@v4
+        with:
+          name: XiaohaMon-unsigned-ipa
+          path: XiaohaMon-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            build/*.log
+            ~/Library/Developer/Xcode/DerivedData/**/Logs/**/*.xcactivitylog
+          if-no-files-found: ignore

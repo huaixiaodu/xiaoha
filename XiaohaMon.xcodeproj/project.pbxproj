@@ -1,0 +1,423 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2E17AACECE5A07EA0AB9CBF3 /* ANTBMSDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D89C405E1177054305BAD39 /* ANTBMSDriver.swift */; };
+		E62EEA9499126FECD3512EDC /* BMSDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ABBF601784CAC3AD465F412 /* BMSDriver.swift */; };
+		8942348E1494AD89CEEB5D3A /* BMSModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14038552CCB944760B9F7FD7 /* BMSModels.swift */; };
+		AC21ACE7C8DD93CCC09DA414 /* DalyBMSDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4CBBCC855CA86063FF4981A /* DalyBMSDriver.swift */; };
+		47AE47D9F5E75F97B0DFE283 /* JBDBMSDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 979ADE022309D5B92F483961 /* JBDBMSDriver.swift */; };
+		F83494EDCF381BA380A2562B /* JikongBMSDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B1AB6406CB834D48103E9F /* JikongBMSDriver.swift */; };
+		A74AB32AD2AC019A6E14ED42 /* LSDMeterBMSDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1E0D73F1C2E7AD7E4C15B42 /* LSDMeterBMSDriver.swift */; };
+		D8C080D7E08DE4B9D0CF73B4 /* LanbaoBMSDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29310C3784AD47AFB967C78 /* LanbaoBMSDriver.swift */; };
+		E160676419D25EEEBA52268A /* LuxingBMSDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5893200E749FCD3476ED11B /* LuxingBMSDriver.swift */; };
+		A445426011D0AF217B7DE0E9 /* SmartBMSBLEClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AB610291B97C6F839E036E8 /* SmartBMSBLEClient.swift */; };
+		4A3BAC29B87702103D90D8EE /* TianPowerBMSDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8784E853205E8F22FE6AE03A /* TianPowerBMSDriver.swift */; };
+		90B6C7379F67F27085744D7D /* YanyangBMSDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD9A314698BBF583ECA634DA /* YanyangBMSDriver.swift */; };
+		A7AA17CD9E301553F859AE75 /* BatteryTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF6AA8D72914FE31F2B5246F /* BatteryTelemetry.swift */; };
+		A7C1CAACC62A77492ABB0B4F /* BatteryTelemetryResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28F1BC3E48C56DCB13457ED2 /* BatteryTelemetryResolver.swift */; };
+		C3ABB3D7D5ABA5529C1AC6BD /* VoltageBatteryEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E14175F136D9060CBE0F2148 /* VoltageBatteryEstimator.swift */; };
+		A30F315670F6FA900D6A022D /* XiaohaAdvertisementParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = D46D7D4B07D710B7D1D374A5 /* XiaohaAdvertisementParser.swift */; };
+		175EE48F6EDCC776A02547FD /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D6FA1826A84B21B18B6468C /* AppState.swift */; };
+		A7A32C114AB46B23F03CE641 /* BLETypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A3BF7B309E9861ED0507EB0 /* BLETypes.swift */; };
+		CF3EBF80A72A4D3D6A146335 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B6AA4090C79E03FF9B374B0 /* Components.swift */; };
+		FF27088BBA672CF4906B3937 /* ConnectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4051370CAFAB9A7450983FF /* ConnectView.swift */; };
+		65E83B399E461B7079751BD2 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB31385680BCE498B7B53C7F /* ContentView.swift */; };
+		F2342F6FB05905CAB5967A6E /* CoreBluetoothBMS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BAC68CCD1DC04909684ADC5 /* CoreBluetoothBMS.swift */; };
+		4F733274A7E433E0F2A0294A /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A796C49E7A570ADBE4D477E9 /* DashboardView.swift */; };
+		027F30DC1CA63BF62B9A6CC3 /* LogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB06384765A4CEEB92857E8 /* LogView.swift */; };
+		D60B1DD75CA377C78FF4661F /* XiaohaMonApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33B13BFAEFCFC13423A2A997 /* XiaohaMonApp.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		4D89C405E1177054305BAD39 /* ANTBMSDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ANTBMSDriver.swift; sourceTree = "<group>"; };
+		4ABBF601784CAC3AD465F412 /* BMSDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BMSDriver.swift; sourceTree = "<group>"; };
+		14038552CCB944760B9F7FD7 /* BMSModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BMSModels.swift; sourceTree = "<group>"; };
+		E4CBBCC855CA86063FF4981A /* DalyBMSDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DalyBMSDriver.swift; sourceTree = "<group>"; };
+		979ADE022309D5B92F483961 /* JBDBMSDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JBDBMSDriver.swift; sourceTree = "<group>"; };
+		18B1AB6406CB834D48103E9F /* JikongBMSDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JikongBMSDriver.swift; sourceTree = "<group>"; };
+		E1E0D73F1C2E7AD7E4C15B42 /* LSDMeterBMSDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LSDMeterBMSDriver.swift; sourceTree = "<group>"; };
+		A29310C3784AD47AFB967C78 /* LanbaoBMSDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanbaoBMSDriver.swift; sourceTree = "<group>"; };
+		F5893200E749FCD3476ED11B /* LuxingBMSDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LuxingBMSDriver.swift; sourceTree = "<group>"; };
+		5AB610291B97C6F839E036E8 /* SmartBMSBLEClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartBMSBLEClient.swift; sourceTree = "<group>"; };
+		8784E853205E8F22FE6AE03A /* TianPowerBMSDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TianPowerBMSDriver.swift; sourceTree = "<group>"; };
+		BD9A314698BBF583ECA634DA /* YanyangBMSDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YanyangBMSDriver.swift; sourceTree = "<group>"; };
+		FF6AA8D72914FE31F2B5246F /* BatteryTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryTelemetry.swift; sourceTree = "<group>"; };
+		28F1BC3E48C56DCB13457ED2 /* BatteryTelemetryResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryTelemetryResolver.swift; sourceTree = "<group>"; };
+		E14175F136D9060CBE0F2148 /* VoltageBatteryEstimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoltageBatteryEstimator.swift; sourceTree = "<group>"; };
+		D46D7D4B07D710B7D1D374A5 /* XiaohaAdvertisementParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaohaAdvertisementParser.swift; sourceTree = "<group>"; };
+		4D6FA1826A84B21B18B6468C /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		4A3BF7B309E9861ED0507EB0 /* BLETypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLETypes.swift; sourceTree = "<group>"; };
+		8B6AA4090C79E03FF9B374B0 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		E4051370CAFAB9A7450983FF /* ConnectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectView.swift; sourceTree = "<group>"; };
+		CB31385680BCE498B7B53C7F /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		7BAC68CCD1DC04909684ADC5 /* CoreBluetoothBMS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreBluetoothBMS.swift; sourceTree = "<group>"; };
+		A796C49E7A570ADBE4D477E9 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		DDB06384765A4CEEB92857E8 /* LogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogView.swift; sourceTree = "<group>"; };
+		33B13BFAEFCFC13423A2A997 /* XiaohaMonApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaohaMonApp.swift; sourceTree = "<group>"; };
+		964BC622B4FE5771E380C7E5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		D24C306C146A304E464B0552 /* XiaohaMon.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = XiaohaMon.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		424153ED3CD079DB4DB459AF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		518DA81DB9B99529C0C0AEBE = {
+			isa = PBXGroup;
+			children = (
+				CD11CFB73B531F856C2AC291 /* XiaohaMon */,
+				72E0F384A8E623AF643BEAF7 /* Vendor */,
+				2F3A6B1E78F896718625FF06 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		CD11CFB73B531F856C2AC291 /* XiaohaMon */ = {
+			isa = PBXGroup;
+			children = (
+				4D6FA1826A84B21B18B6468C /* AppState.swift */,
+				4A3BF7B309E9861ED0507EB0 /* BLETypes.swift */,
+				8B6AA4090C79E03FF9B374B0 /* Components.swift */,
+				E4051370CAFAB9A7450983FF /* ConnectView.swift */,
+				CB31385680BCE498B7B53C7F /* ContentView.swift */,
+				7BAC68CCD1DC04909684ADC5 /* CoreBluetoothBMS.swift */,
+				A796C49E7A570ADBE4D477E9 /* DashboardView.swift */,
+				DDB06384765A4CEEB92857E8 /* LogView.swift */,
+				33B13BFAEFCFC13423A2A997 /* XiaohaMonApp.swift */,
+			);
+			name = XiaohaMon;
+			path = XiaohaMon;
+			sourceTree = "<group>";
+		};
+		72E0F384A8E623AF643BEAF7 /* Vendor */ = {
+			isa = PBXGroup;
+			children = (
+				4AB80B8FF869EB91D6DE523A /* NinebotDash */,
+			);
+			name = Vendor;
+			path = Vendor;
+			sourceTree = "<group>";
+		};
+		4AB80B8FF869EB91D6DE523A /* NinebotDash */ = {
+			isa = PBXGroup;
+			children = (
+				82B08FFA4FECE7FA36DF0A68 /* BMS */,
+				FF6AA8D72914FE31F2B5246F /* BatteryTelemetry.swift */,
+				28F1BC3E48C56DCB13457ED2 /* BatteryTelemetryResolver.swift */,
+				E14175F136D9060CBE0F2148 /* VoltageBatteryEstimator.swift */,
+				D46D7D4B07D710B7D1D374A5 /* XiaohaAdvertisementParser.swift */,
+			);
+			name = NinebotDash;
+			path = NinebotDash;
+			sourceTree = "<group>";
+		};
+		82B08FFA4FECE7FA36DF0A68 /* BMS */ = {
+			isa = PBXGroup;
+			children = (
+				4D89C405E1177054305BAD39 /* ANTBMSDriver.swift */,
+				4ABBF601784CAC3AD465F412 /* BMSDriver.swift */,
+				14038552CCB944760B9F7FD7 /* BMSModels.swift */,
+				E4CBBCC855CA86063FF4981A /* DalyBMSDriver.swift */,
+				979ADE022309D5B92F483961 /* JBDBMSDriver.swift */,
+				18B1AB6406CB834D48103E9F /* JikongBMSDriver.swift */,
+				E1E0D73F1C2E7AD7E4C15B42 /* LSDMeterBMSDriver.swift */,
+				A29310C3784AD47AFB967C78 /* LanbaoBMSDriver.swift */,
+				F5893200E749FCD3476ED11B /* LuxingBMSDriver.swift */,
+				5AB610291B97C6F839E036E8 /* SmartBMSBLEClient.swift */,
+				8784E853205E8F22FE6AE03A /* TianPowerBMSDriver.swift */,
+				BD9A314698BBF583ECA634DA /* YanyangBMSDriver.swift */,
+			);
+			name = BMS;
+			path = BMS;
+			sourceTree = "<group>";
+		};
+		2F3A6B1E78F896718625FF06 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D24C306C146A304E464B0552 /* XiaohaMon.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		78A6108128F8AE143F112735 /* XiaohaMon */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 354589B28580510B6EC24620 /* Build configuration list for PBXNativeTarget "XiaohaMon" */;
+			buildPhases = (
+				7A70D71C385290AF96BF1031 /* Sources */,
+				424153ED3CD079DB4DB459AF /* Frameworks */,
+				285BB1C1430063331E9F5DD0 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = XiaohaMon;
+			productReference = D24C306C146A304E464B0552 /* XiaohaMon.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		74D6BB49D95D4FF4BFAE285C /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					78A6108128F8AE143F112735 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = 1F4E3D13C2320EDA50221924 /* Build configuration list for PBXProject "XiaohaMon" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = 518DA81DB9B99529C0C0AEBE;
+			productRefGroup = 2F3A6B1E78F896718625FF06 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				78A6108128F8AE143F112735 /* XiaohaMon */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		285BB1C1430063331E9F5DD0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7A70D71C385290AF96BF1031 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2E17AACECE5A07EA0AB9CBF3 /* ANTBMSDriver.swift in Sources */,
+				E62EEA9499126FECD3512EDC /* BMSDriver.swift in Sources */,
+				8942348E1494AD89CEEB5D3A /* BMSModels.swift in Sources */,
+				AC21ACE7C8DD93CCC09DA414 /* DalyBMSDriver.swift in Sources */,
+				47AE47D9F5E75F97B0DFE283 /* JBDBMSDriver.swift in Sources */,
+				F83494EDCF381BA380A2562B /* JikongBMSDriver.swift in Sources */,
+				A74AB32AD2AC019A6E14ED42 /* LSDMeterBMSDriver.swift in Sources */,
+				D8C080D7E08DE4B9D0CF73B4 /* LanbaoBMSDriver.swift in Sources */,
+				E160676419D25EEEBA52268A /* LuxingBMSDriver.swift in Sources */,
+				A445426011D0AF217B7DE0E9 /* SmartBMSBLEClient.swift in Sources */,
+				4A3BAC29B87702103D90D8EE /* TianPowerBMSDriver.swift in Sources */,
+				90B6C7379F67F27085744D7D /* YanyangBMSDriver.swift in Sources */,
+				A7AA17CD9E301553F859AE75 /* BatteryTelemetry.swift in Sources */,
+				A7C1CAACC62A77492ABB0B4F /* BatteryTelemetryResolver.swift in Sources */,
+				C3ABB3D7D5ABA5529C1AC6BD /* VoltageBatteryEstimator.swift in Sources */,
+				A30F315670F6FA900D6A022D /* XiaohaAdvertisementParser.swift in Sources */,
+				175EE48F6EDCC776A02547FD /* AppState.swift in Sources */,
+				A7A32C114AB46B23F03CE641 /* BLETypes.swift in Sources */,
+				CF3EBF80A72A4D3D6A146335 /* Components.swift in Sources */,
+				FF27088BBA672CF4906B3937 /* ConnectView.swift in Sources */,
+				65E83B399E461B7079751BD2 /* ContentView.swift in Sources */,
+				F2342F6FB05905CAB5967A6E /* CoreBluetoothBMS.swift in Sources */,
+				4F733274A7E433E0F2A0294A /* DashboardView.swift in Sources */,
+				027F30DC1CA63BF62B9A6CC3 /* LogView.swift in Sources */,
+				D60B1DD75CA377C78FF4661F /* XiaohaMonApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		029A87E3962F9BA56AEFBA60 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_PREPROCESSOR_DEFINITIONS = ("DEBUG=1","$(inherited)");
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = XiaohaMon/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.xiaohamon.battery;
+				PRODUCT_NAME = $(TARGET_NAME);
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = apple-generic;
+			};
+			name = Debug;
+		};
+		214ADBCAA287ADBCC809F9EF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_PREPROCESSOR_DEFINITIONS = "$(inherited)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = XiaohaMon/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = com.xiaohamon.battery;
+				PRODUCT_NAME = $(TARGET_NAME);
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Owholemodule";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+				VERSIONING_SYSTEM = apple-generic;
+			};
+			name = Release;
+		};
+		ABBA2C124092756CA2A6237F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_PREPROCESSOR_DEFINITIONS = ("DEBUG=1","$(inherited)");
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = XiaohaMon/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.xiaohamon.battery;
+				PRODUCT_NAME = $(TARGET_NAME);
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = apple-generic;
+			};
+			name = Debug;
+		};
+		DC9D15A98D49D2EE8FBE0907 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_PREPROCESSOR_DEFINITIONS = "$(inherited)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = XiaohaMon/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = com.xiaohamon.battery;
+				PRODUCT_NAME = $(TARGET_NAME);
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Owholemodule";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+				VERSIONING_SYSTEM = apple-generic;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1F4E3D13C2320EDA50221924 /* Build configuration list for PBXProject "XiaohaMon" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				029A87E3962F9BA56AEFBA60 /* Debug */,
+				214ADBCAA287ADBCC809F9EF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		354589B28580510B6EC24620 /* Build configuration list for PBXNativeTarget "XiaohaMon" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ABBA2C124092756CA2A6237F /* Debug */,
+				DC9D15A98D49D2EE8FBE0907 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 74D6BB49D95D4FF4BFAE285C /* Project object */;
+}

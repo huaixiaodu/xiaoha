@@ -30,6 +30,21 @@
 #include <nvs_flash.h>
 #include <time.h>
 #include <vector>
+#include <Arduino_GFX_Library.h>  // ST7789 屏幕驱动
+
+// ==================== 屏幕（ST7789 1.3寸 240x240 SPI） ====================
+// 用户接线：SCL=4  SDA(MOSI)=6  RES=3  DC=2  BLK=10，CS 悬空（模块内置接地）
+#define TFT_SCLK   4
+#define TFT_MOSI   6
+#define TFT_DC     2
+#define TFT_RST    3
+#define TFT_CS     GFX_NOT_DEFINED   // 未接 CS
+#define TFT_BL     10
+#define TFT_BL_ON  HIGH              // 背光高电平亮；若不亮改成 LOW 再烧一次
+
+static Arduino_DataBus* g_bus = nullptr;
+static Arduino_GFX*     g_gfx = nullptr;
+static uint32_t g_lastDrawMs = 0;
 
 // ==================== 编译期默认配置（NVS 里可覆盖，网页 /setup 可改） ====================
 #define FW_DEFAULT_WIFI_SSID     ""     // 留空则首次开机进入 AP 配网
@@ -744,6 +759,92 @@ static void setupRoutes() {
     });
 }
 
+// ==================== 屏幕绘制（ASCII 界面，内置字体无法画中文） ====================
+static String fmtAgeEn(double sec) {
+    if (isnan(sec)) return "--";
+    if (sec < 90)   return String((int)sec) + "s ago";
+    if (sec < 5400) return String((int)(sec / 60)) + "m ago";
+    return String((int)(sec / 3600)) + "h ago";
+}
+
+static void drawScreen() {
+    if (!g_gfx) return;
+    resolve();                       // 保证拿到最新仲裁结果
+    Arduino_GFX* g = g_gfx;
+    g->fillScreen(RGB565_BLACK);
+
+    // 标题 + 无线状态
+    g->setTextColor(RGB565_CYAN); g->setTextSize(1);
+    g->setCursor(6, 6); g->print("XiaohaMon");
+    g->setTextColor(RGB565_DARKGRAY); g->setCursor(120, 6);
+    if (g_wifiConnected) { g->print(WiFi.RSSI()); g->print("dBm"); }
+    else if (g_apActive) g->print("AP 192.168.4.1");
+    else g->print("no wifi");
+
+    // SOC 大字
+    char soc[8];
+    if (g_res.percent >= 0) snprintf(soc, sizeof(soc), "%d%%", g_res.percent);
+    else strcpy(soc, "--");
+    g->setTextSize(7);               // 42x56/字符
+    g->setTextColor(g_res.percent >= 80 ? RGB565_GREEN
+                   : (g_res.percent >= 20 ? RGB565_YELLOW : RGB565_RED));
+    g->setCursor((240 - (int)strlen(soc) * 42) / 2, 30);
+    g->print(soc);
+
+    // 来源 + 龄期
+    bool cloud = g_res.sourceTag.indexOf("云端") >= 0;
+    bool ble = g_res.sourceTag.indexOf("广播") >= 0;
+    g->setTextSize(2);               // 12x16
+    g->setTextColor(cloud ? RGB565_CYAN : (ble ? RGB565_GREEN : RGB565_DARKGRAY));
+    g->setCursor(6, 100);
+    if (cloud) g->print("CLOUD");
+    else if (ble) g->print("BLE");
+    else g->print("--");
+    g->setTextColor(RGB565_DARKGRAY); g->setCursor(84, 100);
+    g->print(fmtAgeEn(g_res.ageSec));
+
+    // 电压 电流
+    char line[40];
+    g->setTextColor(RGB565_WHITE); g->setCursor(6, 125);
+    if (!isnan(g_res.voltageV)) {
+        snprintf(line, sizeof(line), "%.2fV %.2fA", g_res.voltageV, g_res.currentA);
+        g->print(line);
+    } else g->print("--");
+    // 功率 + 温度
+    g->setCursor(6, 147);
+    String row = "";
+    if (!isnan(g_res.powerW)) row += String(g_res.powerW, 1) + "W ";
+    for (int i = 0; i < g_res.tempCount; i++) row += String((int)g_res.temps[i]) + " ";
+    if (!isnan(g_res.mosTemp)) row += "M" + String((int)g_res.mosTemp);
+    g->print(row);
+
+    // 电量条
+    g->drawRect(20, 172, 200, 14, RGB565_WHITE);
+    if (g_res.percent >= 0)
+        g->fillRect(22, 174, (int)(196 * g_res.percent / 100.0), 10, RGB565_GREEN);
+
+    // 单体 / 容量
+    g->setTextSize(1); g->setTextColor(RGB565_DARKGRAY); g->setCursor(6, 196);
+    if (!isnan(g_res.cellMaxV)) {
+        snprintf(line, sizeof(line), "CELL %.3f/%.3fV d%d", g_res.cellMaxV, g_res.cellMinV, g_res.deltaMv);
+        g->print(line);
+    } else if (!isnan(g_res.remainAh)) {
+        snprintf(line, sizeof(line), "CAP %.1f/%.1fAh", g_res.remainAh, g_res.capacityAh);
+        g->print(line);
+    }
+
+    // IP
+    g->setCursor(6, 210);
+    if (g_wifiConnected) g->print(WiFi.localIP().toString());
+    else g->print("--");
+
+    // 错误
+    if (g_res.lastError.length()) {
+        g->setTextColor(RGB565_RED); g->setCursor(6, 225);
+        g->print(g_res.lastError.substring(0, 38));
+    }
+}
+
 // ==================== Wi-Fi / AP ====================
 static void apStart() {
     WiFi.mode(WIFI_AP_STA);
@@ -786,6 +887,22 @@ void setup() {
         it = esp_partition_next(it);
     }
     esp_partition_iterator_release(it);
+
+    // ST7789 屏幕初始化
+    g_bus = new Arduino_ESP32SPI(TFT_DC, TFT_CS, TFT_SCLK, TFT_MOSI, GFX_NOT_DEFINED /*MISO*/);
+    g_gfx = new Arduino_ST7789(g_bus, TFT_RST, 0 /*rotation*/, false /*IPS*/, 240, 240);
+    if (g_gfx->begin(40000000L)) {
+        pinMode(TFT_BL, OUTPUT);
+        digitalWrite(TFT_BL, TFT_BL_ON);
+        g_gfx->fillScreen(RGB565_BLACK);
+        g_gfx->setTextColor(RGB565_GREEN); g_gfx->setTextSize(2);
+        g_gfx->setCursor(20, 110); g_gfx->print("XiaohaMon boot...");
+        Serial.println("[TFT] ST7789 init OK");
+    } else {
+        Serial.println("[TFT] init FAILED");
+        delete g_gfx; g_gfx = nullptr;
+    }
+
     configLoad();
     g_bleMux = xSemaphoreCreateMutex();
 
@@ -859,5 +976,6 @@ void loop() {
     wifiMaintain(nowMs);
     cloudMaintain(nowMs);
     bleMaintain(nowMs);
+    if (g_gfx && nowMs - g_lastDrawMs > 1000) { g_lastDrawMs = nowMs; drawScreen(); }
     delay(2);
 }

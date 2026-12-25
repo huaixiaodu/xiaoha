@@ -13,7 +13,7 @@
 import CoreBluetooth
 import Foundation
 
-public final class CoreBluetoothBMS: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+public final class CoreBluetoothBMS: NSObject, BMSBLETransport, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     // MARK: - BMSBLETransport 回调
 
@@ -397,7 +397,7 @@ public final class CoreBluetoothBMS: NSObject, CBCentralManagerDelegate, CBPerip
         guard peripheral == bmsPeripheral else { return }
         let chars: [CBCharacteristic] = service.characteristics ?? []
         let abstract = chars.map { BMSBLECharacteristic(uuid: $0.uuid.uuidString, canWrite: $0.properties.contains(.write) || $0.properties.contains(.writeWithoutResponse), canNotify: $0.properties.contains(.notify)) }
-        let endpoints = bmsProfile?.endpoints(forService: service.uuidString, characteristics: abstract) ?? []
+        let endpoints = bmsProfile?.endpoints(forService: service.uuid.uuidString, characteristics: abstract) ?? []
         guard !endpoints.isEmpty else { return }
         bmsServiceRecords.append((serviceUUID: service.uuid.uuidString, endpoints: endpoints, chars: chars))
         rebuildEndpointQueueAndActivate()
@@ -479,8 +479,8 @@ public final class CoreBluetoothBMS: NSObject, CBCentralManagerDelegate, CBPerip
             let ep = record.endpoints[cursor]
             var notifyChar: CBCharacteristic?
             var writeChar: CBCharacteristic?
-            if let ni = ep.notify, ni < record.chars.count { notifyChar = record.chars[ni] }
-            if let wi = ep.write, wi < record.chars.count { writeChar = record.chars[wi] }
+            if ep.notify >= 0, ep.notify < record.chars.count { notifyChar = record.chars[ep.notify] }
+            if let wi = ep.write, wi >= 0, wi < record.chars.count { writeChar = record.chars[wi] }
             guard let notify = notifyChar else { return }
             bmsEndpointIndex = index
             bmsNotifyChar = notify

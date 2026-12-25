@@ -353,7 +353,7 @@ final class AppState: ObservableObject {
                 self.resolve()
             }
         }
-        bmsClient.onConnectedDeviceUpdated = { [weak self] name, deviceID in
+        bmsClient.onConnectedDeviceUpdated = { [weak self] (name: String, deviceID: String) in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.bmsDeviceName = name

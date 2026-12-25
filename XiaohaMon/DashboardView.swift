@@ -250,11 +250,11 @@ struct DashboardView: View {
                 if let cycles = t.cycleCount {
                     Text("循环 \(cycles) 次").font(.caption)
                 }
-                if let peak = t.peakPowerWatts, peak > 0 {
-                    Text(String(format: "峰值 %.0fW", peak)).font(.caption)
+                if t.peakPowerWatts > 0 {
+                    Text(String(format: "峰值 %.0fW", t.peakPowerWatts)).font(.caption)
                 }
-                if let regen = t.peakRegenWatts, regen < -0.5 {
-                    Text(String(format: "回充峰值 %.0fW", -regen)).font(.caption)
+                if t.peakRegenWatts < -0.5 {
+                    Text(String(format: "回充峰值 %.0fW", -t.peakRegenWatts)).font(.caption)
                 }
                 if let design = t.designCapacityAh {
                     Text(String(format: "标称 %.0fAh", design)).font(.caption)

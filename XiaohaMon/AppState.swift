@@ -28,6 +28,10 @@ final class AppState: ObservableObject {
     @Published var xiaohaPickerOpen = false
     @Published var bmsSheetOpen = false
 
+    /// 哈啰云端兜底：拉取状态
+    @Published var cloudState: HellobikeCloudState?
+    @Published var cloudRefreshing = false
+
     @Published var settings: BatterySettingsConfig {
         didSet {
             persist(settings, key: Self.settingsKey)
@@ -49,21 +53,31 @@ final class AppState: ObservableObject {
         }
     }
 
+    @Published var cloudConfig: HellobikeCloudConfig {
+        didSet {
+            persist(cloudConfig, key: Self.cloudKey)
+            resolve()
+        }
+    }
+
     // MARK: - 引擎
 
     private let transport = CoreBluetoothBMS()
     private lazy var bmsClient = SmartBMSBLEClient(transport: transport)
     private let resolver = BatteryTelemetryResolver()
     private var refreshTimer: Timer?
+    private var cloudTimer: Timer?
 
     private static let settingsKey = "xiaohamon.settings.battery.v1"
     private static let bmsKey = "xiaohamon.settings.bms.v1"
+    private static let cloudKey = "xiaohamon.settings.cloud.v1"
 
     // MARK: - 生命周期
 
     init() {
         settings = Self.load(BatterySettingsConfig.self, key: Self.settingsKey) ?? BatterySettingsConfig(xiaohaEnabled: false, xiaohaScanIntervalSec: 20.0)
         bmsConfig = Self.load(BMSConfig.self, key: Self.bmsKey) ?? BMSConfig()
+        cloudConfig = Self.load(HellobikeCloudConfig.self, key: Self.cloudKey) ?? HellobikeCloudConfig()
         wireTransport()
         wireBMSClient()
         transport.configureXiaoha(
@@ -80,6 +94,11 @@ final class AppState: ObservableObject {
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
+        // 云端兜底轮询：前台 60s 一次（BLE 断开时保证仪表持续有数）
+        cloudTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.refreshCloudNow() }
+        }
+        refreshCloudNow()
         resolve()
     }
 
@@ -89,6 +108,8 @@ final class AppState: ObservableObject {
         transport.setAppInBackground(!fg)
         // BMS 连接在后台保持轮询（依赖 bluetooth-central 后台模式）
         bmsClient.setBackgroundStandbyMode(false)
+        // 回前台立即刷新一次云端兜底
+        if fg { refreshCloudNow() }
         resolve()
     }
 
@@ -182,7 +203,7 @@ final class AppState: ObservableObject {
 
     private func resolve() {
         let uptime = ProcessInfo.processInfo.systemUptime
-        resolved = resolver.resolve(
+        let base = resolver.resolve(
             isDemoMode: false,
             demoPercent: nil,
             demoVoltage: nil,
@@ -199,6 +220,74 @@ final class AppState: ObservableObject {
             bmsTelemetry: bmsTelemetry,
             bmsDeviceName: bmsDeviceName
         )
+        // App 级兜底仲裁：BLE 侧无实时数据时自动切换哈啰云端镜像
+        resolved = CloudFallbackArbiter.apply(
+            base: base,
+            cloud: cloudState,
+            config: cloudConfig
+        )
+    }
+
+    // MARK: - 云端兜底
+
+    /// 手动 / 定时触发一次云端拉取（未启用或配置不全时静默跳过）。
+    /// Task 继承 @MainActor：await 挂起期间不阻塞主线程。
+    func refreshCloudNow() {
+        guard cloudConfig.enabled else { return }
+        guard cloudConfig.isReady else {
+            appendLog("云端兜底：token / ticket / 电池编号 未填完整")
+            return
+        }
+        guard !cloudRefreshing else { return }
+        cloudRefreshing = true
+        let config = cloudConfig
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.cloudRefreshing = false }
+            do {
+                let state = try await HellobikeCloudClient.shared.fetch(config: config)
+                self.cloudState = state
+                self.cloudState?.lastError = nil
+                if let pct = state.percent {
+                    let age = state.dataAge().map { String(format: "%.0f", $0 / 60) } ?? "?"
+                    self.appendLog("云端兜底成功：\(pct)%（上报 \(age) 分钟前）")
+                }
+                self.resolve()
+            } catch {
+                // 保留旧数据续用（兜底语义），记录错误
+                var stale = self.cloudState ?? HellobikeCloudState()
+                stale.fetchedAt = Date()
+                stale.lastError = error.localizedDescription
+                self.cloudState = stale
+                self.appendLog("云端兜底失败：\(error.localizedDescription)")
+                self.resolve()
+            }
+        }
+    }
+
+    /// 云端接管时仪表各卡的显示值（BLE 数据不可用时的降级链在 Arbiter 里已完成）。
+    var displayVoltage: Double? {
+        if resolved.sourceKind == .hellobikeCloud { return cloudState?.voltageV }
+        return resolved.voltageVolts ?? bmsTelemetry.packVoltageVolts
+    }
+
+    var displayCurrent: Double? {
+        if resolved.sourceKind == .hellobikeCloud { return cloudState?.currentA }
+        return bmsTelemetry.currentAmps
+    }
+
+    /// 云端电流符号语义未验证，功率按 |I×V| 展示。
+    var displayPowerWatts: Double? {
+        if resolved.sourceKind == .hellobikeCloud {
+            guard let v = cloudState?.voltageV, let i = cloudState?.currentA else { return nil }
+            return v * i
+        }
+        return bmsTelemetry.dischargePowerWatts
+    }
+
+    var displayRemainAh: Double? {
+        if resolved.sourceKind == .hellobikeCloud { return cloudState?.remainAh }
+        return bmsTelemetry.remainingCapacityAh
     }
 
     // MARK: - 回调接线

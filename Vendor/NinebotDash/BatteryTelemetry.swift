@@ -12,6 +12,8 @@ public enum BatterySourceKind: String, Codable, Sendable, Equatable {
     case smartBMS = "smart_bms"
     case xiaohaBLE = "xiaoha_ble"
     case voltageEstimated = "voltage_estimated"
+    // XiaohaMon 扩展：哈啰换电云端兜底数据源（见 NOTICE.md）
+    case hellobikeCloud = "hellobike_cloud"
 
     public var shortTag: String {
         switch self {
@@ -21,6 +23,7 @@ public enum BatterySourceKind: String, Codable, Sendable, Equatable {
         case .smartBMS: return "BMS"
         case .xiaohaBLE: return "小哈"
         case .voltageEstimated: return "估算"
+        case .hellobikeCloud: return "云端"
         }
     }
 }
@@ -234,6 +237,9 @@ public struct ResolvedBatteryState: Sendable, Equatable {
                 return nomTag.isEmpty ? "电压 \(v) | 估算 \(p)" : "电压 \(v) (\(nomTag)) | 估算 \(p)"
             }
             return voltPart.map { "电压 \($0)" } ?? "无电量"
+        case .hellobikeCloud:
+            if let v = voltPart, let p = pctPart { return "云端 \(p) | 电压 \(v)" }
+            return "云端 \(pctPart ?? "--")"
         }
     }
 }

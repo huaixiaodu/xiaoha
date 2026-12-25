@@ -41,4 +41,9 @@ Vendor/NinebotDash/
 
 `XiaohaMon/BLETypes.swift` 与 `XiaohaMon/CoreBluetoothBMS.swift` 为本项目新写代码，
 按 GPL-3.0 一并发布。它们向 vendor 层提供 `BLEAdapterState` / `BLEDiscoveredDevice`
-等类型与 `BMSBLETransport` 实现，未修改 vendor 文件本身的逻辑。
+等类型与 `BMSBLETransport` 实现。
+
+**对 vendor 文件的扩展**（fork 修改，同样以 GPL-3.0 发布）：
+`Vendor/NinebotDash/BatteryTelemetry.swift` 的 `BatterySourceKind` 枚举新增
+`hellobikeCloud` case（哈啰换电云端兜底数据源，见 `XiaohaMon/HellobikeCloudClient.swift`），
+并在 `shortTag` / `summaryText` 中补充对应分支。其余 vendor 文件未做修改。

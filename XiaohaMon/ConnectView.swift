@@ -15,6 +15,7 @@ struct ConnectView: View {
             Form {
                 xiaohaSection
                 bmsSection
+                cloudSection
             }
             .navigationTitle("连接")
             .navigationBarTitleDisplayMode(.inline)
@@ -218,6 +219,113 @@ struct ConnectView: View {
                 .foregroundColor(.secondary)
                 .lineLimit(1)
         }
+    }
+
+    // MARK: 云端兜底区块
+
+    private var cloudSection: some View {
+        Section {
+            Toggle("云端兜底（哈啰换电）", isOn: Binding(
+                get: { app.cloudConfig.enabled },
+                set: { enabled in
+                    var next = app.cloudConfig
+                    next.enabled = enabled
+                    app.cloudConfig = next
+                    if enabled { app.refreshCloudNow() }
+                }
+            ))
+            if app.cloudConfig.enabled {
+                TextField("电池编号 batteryNo（如 8905088038）", text: Binding(
+                    get: { app.cloudConfig.batteryNo },
+                    set: { v in
+                        var next = app.cloudConfig
+                        next.batteryNo = v
+                        app.cloudConfig = next
+                    }
+                ))
+                .keyboardType(.numberPad)
+                .autocorrectionDisabled()
+                TextField("token（哈啰 App 抓包获取）", text: Binding(
+                    get: { app.cloudConfig.token },
+                    set: { v in
+                        var next = app.cloudConfig
+                        next.token = v
+                        app.cloudConfig = next
+                    }
+                ))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                TextField("ticket（哈啰 App 抓包获取）", text: Binding(
+                    get: { app.cloudConfig.ticket },
+                    set: { v in
+                        var next = app.cloudConfig
+                        next.ticket = v
+                        app.cloudConfig = next
+                    }
+                ))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                TextField("城市码 cityCode（默认 010）", text: Binding(
+                    get: { app.cloudConfig.cityCode },
+                    set: { v in
+                        var next = app.cloudConfig
+                        next.cityCode = v
+                        app.cloudConfig = next
+                    }
+                ))
+                .keyboardType(.numberPad)
+                .autocorrectionDisabled()
+
+                HStack {
+                    cloudStatusLine
+                    Spacer()
+                    Button {
+                        app.refreshCloudNow()
+                    } label: {
+                        if app.cloudRefreshing {
+                            ProgressView()
+                        } else {
+                            Label("立即刷新", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!app.cloudConfig.isReady || app.cloudRefreshing)
+                }
+            }
+        } header: {
+            Text("云端兜底")
+        } footer: {
+            Text("蓝牙断开时自动从哈啰换电云端读取电池电量/电压/电流镜像（BLE 恢复后自动切回）。token/ticket 从哈啰 App 抓包获取，会过期（code 103），过期后重新抓包更新。凭据保存在本机。")
+        }
+    }
+
+    private var cloudStatusLine: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(cloudStatusColor)
+                .frame(width: 8, height: 8)
+            Text(cloudStatusText)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private var cloudStatusText: String {
+        guard let state = app.cloudState else { return "尚未拉取" }
+        if let err = state.lastError, !err.isEmpty { return err }
+        guard let pct = state.percent else { return "无电量数据" }
+        let time = state.reportTime.map {
+            " 上报 " + $0.formatted(date: .omitted, time: .shortened)
+        } ?? ""
+        return "云端 \(pct)%\(time)"
+    }
+
+    private var cloudStatusColor: Color {
+        guard let state = app.cloudState else { return .gray }
+        if state.lastError != nil { return .red }
+        if state.isFresh(config: app.cloudConfig) { return .green }
+        return .orange
     }
 
     private var statusText: String {

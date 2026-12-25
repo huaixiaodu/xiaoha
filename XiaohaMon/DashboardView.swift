@@ -22,6 +22,9 @@ struct DashboardView: View {
                     if app.resolved.sourceKind == .xiaohaBLE {
                         xiaohaCard
                     }
+                    if app.resolved.sourceKind == .hellobikeCloud {
+                        cloudCard
+                    }
                     if app.resolved.sourceKind == .none {
                         emptyCard
                     }
@@ -87,6 +90,7 @@ struct DashboardView: View {
         case .smartBMS: return "BMS 直连"
         case .vehicleBLE: return "车机蓝牙"
         case .voltageEstimated: return "电压估算"
+        case .hellobikeCloud: return "哈啰云端"
         case .demo: return "演示"
         case .none: return "无数据"
         }
@@ -97,6 +101,7 @@ struct DashboardView: View {
         case .xiaohaBLE: return .mint
         case .smartBMS: return .purple
         case .voltageEstimated: return .orange
+        case .hellobikeCloud: return .cyan
         default: return .gray
         }
     }
@@ -105,28 +110,36 @@ struct DashboardView: View {
         switch app.resolved.sourceKind {
         case .xiaohaBLE: return app.resolved.xiaohaDeviceName ?? app.bmsDeviceName
         case .smartBMS: return app.bmsDeviceName
+        case .hellobikeCloud: return app.resolved.bmsDeviceName
         default: return nil
         }
     }
 
     private var ageText: String? {
-        if let age = app.resolved.xiaohaAgeSec {
-            return "广播更新于 \(Int(age))s 前"
+        switch app.resolved.sourceKind {
+        case .hellobikeCloud:
+            if let age = app.resolved.xiaohaAgeSec {
+                return "云端数据 \(Int(age))s 前上报"
+            }
+            return nil
+        default:
+            if let age = app.resolved.xiaohaAgeSec {
+                return "广播更新于 \(Int(age))s 前"
+            }
+            if let updated = app.bmsTelemetry.lastUpdatedAt, app.bmsState.isConnected {
+                let age = Date().timeIntervalSince(updated)
+                return "BMS 数据更新于 \(Int(age))s 前"
+            }
+            return nil
         }
-        if let updated = app.bmsTelemetry.lastUpdatedAt, app.bmsState.isConnected {
-            let age = Date().timeIntervalSince(updated)
-            return "BMS 数据更新于 \(Int(age))s 前"
-        }
-        return nil
     }
 
     // MARK: 电压 / 电流 / 功率
 
     private var electricCards: some View {
-        let t = app.bmsTelemetry
-        let voltage = app.resolved.voltageVolts ?? t.packVoltageVolts
-        let current = t.currentAmps
-        let power = t.dischargePowerWatts
+        let voltage = app.displayVoltage
+        let current = app.displayCurrent
+        let power = app.displayPowerWatts
         let charging = (current ?? 0) > 0.05
 
         return VStack(spacing: 10) {
@@ -156,7 +169,7 @@ struct DashboardView: View {
                 )
                 StatCard(
                     title: "剩余容量",
-                    value: t.remainingCapacityAh.map { String(format: "%.1f", $0) } ?? "--",
+                    value: app.displayRemainAh.map { String(format: "%.1f", $0) } ?? "--",
                     unit: "Ah",
                     icon: "battery.100",
                     tint: .mint
@@ -284,6 +297,76 @@ struct DashboardView: View {
                     .font(.caption2)
                     .foregroundColor(.secondary)
             }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+    }
+
+    // MARK: 云端兜底信息
+
+    private var cloudCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("哈啰云端兜底")
+                    .font(.headline)
+                Spacer()
+                if app.cloudRefreshing {
+                    ProgressView().scaleEffect(0.7)
+                }
+                Badge(text: "BLE 断开时自动接管", color: .cyan)
+            }
+            if let state = app.cloudState {
+                if let report = state.reportTime {
+                    HStack {
+                        Text("数据上报").font(.caption).foregroundColor(.secondary)
+                        Text(report.formatted(date: .omitted, time: .shortened))
+                            .font(.caption.monospacedDigit())
+                    }
+                }
+                if let v = state.voltageV, let i = state.currentA {
+                    HStack {
+                        Text("镜像读数").font(.caption).foregroundColor(.secondary)
+                        Text(String(format: "%.2fV · %.2fA", v, i))
+                            .font(.caption.monospacedDigit())
+                    }
+                }
+                if let mx = state.cellMaxV, let mn = state.cellMinV {
+                    HStack {
+                        Text("单体电压").font(.caption).foregroundColor(.secondary)
+                        Text(String(format: "高 %.3fV · 低 %.3fV", mx, mn))
+                            .font(.caption.monospacedDigit())
+                    }
+                }
+                if !state.tempsC.isEmpty || state.mosTempC != nil {
+                    HStack {
+                        Text("温度").font(.caption).foregroundColor(.secondary)
+                        Text(state.tempsC.map { String(format: "%.0f℃", $0) }
+                            + (state.mosTempC.map { [String(format: "MOS %.0f℃", $0)] } ?? []))
+                            .font(.caption.monospacedDigit())
+                    }
+                }
+                if let cap = state.capacityAh {
+                    HStack {
+                        Text("容量口径").font(.caption).foregroundColor(.secondary)
+                        Text(state.nameplateAh != nil && state.nameplateAh != state.skuAh
+                             ? String(format: "%.0fAh（铭牌 %.0fAh）", cap, state.nameplateAh!)
+                             : String(format: "%.0fAh（租赁规格）", cap))
+                            .font(.caption)
+                    }
+                }
+                if let err = state.lastError, !err.isEmpty {
+                    Text("⚠️ 上次拉取失败：\(err)")
+                        .font(.caption2)
+                        .foregroundColor(.orange)
+                }
+            }
+            Text("BLE（小哈广播 / BMS 直连）不可用时自动从哈啰换电云端读取电池镜像数据；恢复蓝牙数据后自动切回。")
+                .font(.caption2)
+                .foregroundColor(.secondary)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)

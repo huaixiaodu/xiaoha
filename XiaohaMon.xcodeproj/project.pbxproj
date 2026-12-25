@@ -30,6 +30,7 @@
 		65E83B399E461B7079751BD2 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB31385680BCE498B7B53C7F /* ContentView.swift */; };
 		F2342F6FB05905CAB5967A6E /* CoreBluetoothBMS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BAC68CCD1DC04909684ADC5 /* CoreBluetoothBMS.swift */; };
 		4F733274A7E433E0F2A0294A /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A796C49E7A570ADBE4D477E9 /* DashboardView.swift */; };
+		9FA0949ED0455A3E2A0BDBF2 /* HellobikeCloudClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4772FA5CDEBEC7A1C0C1E0CF /* HellobikeCloudClient.swift */; };
 		027F30DC1CA63BF62B9A6CC3 /* LogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB06384765A4CEEB92857E8 /* LogView.swift */; };
 		D60B1DD75CA377C78FF4661F /* XiaohaMonApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33B13BFAEFCFC13423A2A997 /* XiaohaMonApp.swift */; };
 /* End PBXBuildFile section */
@@ -58,6 +59,7 @@
 		CB31385680BCE498B7B53C7F /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		7BAC68CCD1DC04909684ADC5 /* CoreBluetoothBMS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreBluetoothBMS.swift; sourceTree = "<group>"; };
 		A796C49E7A570ADBE4D477E9 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		4772FA5CDEBEC7A1C0C1E0CF /* HellobikeCloudClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HellobikeCloudClient.swift; sourceTree = "<group>"; };
 		DDB06384765A4CEEB92857E8 /* LogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogView.swift; sourceTree = "<group>"; };
 		33B13BFAEFCFC13423A2A997 /* XiaohaMonApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaohaMonApp.swift; sourceTree = "<group>"; };
 		964BC622B4FE5771E380C7E5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -94,6 +96,7 @@
 				CB31385680BCE498B7B53C7F /* ContentView.swift */,
 				7BAC68CCD1DC04909684ADC5 /* CoreBluetoothBMS.swift */,
 				A796C49E7A570ADBE4D477E9 /* DashboardView.swift */,
+				4772FA5CDEBEC7A1C0C1E0CF /* HellobikeCloudClient.swift */,
 				DDB06384765A4CEEB92857E8 /* LogView.swift */,
 				33B13BFAEFCFC13423A2A997 /* XiaohaMonApp.swift */,
 			);
@@ -242,6 +245,7 @@
 				65E83B399E461B7079751BD2 /* ContentView.swift in Sources */,
 				F2342F6FB05905CAB5967A6E /* CoreBluetoothBMS.swift in Sources */,
 				4F733274A7E433E0F2A0294A /* DashboardView.swift in Sources */,
+				9FA0949ED0455A3E2A0BDBF2 /* HellobikeCloudClient.swift in Sources */,
 				027F30DC1CA63BF62B9A6CC3 /* LogView.swift in Sources */,
 				D60B1DD75CA377C78FF4661F /* XiaohaMonApp.swift in Sources */,
 			);

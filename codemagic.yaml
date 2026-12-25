@@ -40,5 +40,3 @@ workflows:
     artifacts:
       - XiaohaMon-unsigned.ipa
       - build.log
-    publishing:
-      email: false

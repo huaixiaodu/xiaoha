@@ -87,6 +87,13 @@ struct ConnectView: View {
                         Label(app.probeRunning ? "探测中…" : "GATT 探测（逆向数据口）", systemImage: "stethoscope")
                     }
                     .disabled(app.probeRunning)
+                    Button {
+                        app.startAdvCapture()
+                        app.probeSheetOpen = true
+                    } label: {
+                        Label("广播抓包（6 秒，靠近电池）", systemImage: "dot.radiowaves.left.and.right")
+                    }
+                    .disabled(app.probeRunning)
                 }
             }
         } header: {

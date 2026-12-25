@@ -274,6 +274,28 @@ final class AppState: ObservableObject {
         })
     }
 
+    /// 广播抓包：扫描周围电池广播，dump 原始 manufacturer data 等字段。
+    /// 电压/电流若也在广播里，就无需连 GATT —— 成本最低的逆向路径。
+    func startAdvCapture() {
+        guard !probeRunning else { return }
+        probeRunning = true
+        probeReport = ""
+        appendLog("广播抓包：扫描 6 秒…")
+        XiaohaGattProbe.shared.scanAdv(seconds: 6, onLine: { [weak self] text in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.probeReport += text + "\n"
+            }
+        }, onFinish: { [weak self] ok in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.probeRunning = false
+                self.appendLog(ok ? "广播抓包完成" : "广播抓包中断")
+                self.resolve()
+            }
+        })
+    }
+
     // MARK: - 云端兜底
 
     /// 手动 / 定时触发一次云端拉取（未启用或配置不全时静默跳过）。

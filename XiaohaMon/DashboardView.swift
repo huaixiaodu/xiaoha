@@ -33,6 +33,7 @@ struct DashboardView: View {
                 .padding(.bottom, 24)
             }
             .background(Color(.systemGroupedBackground))
+            .refreshable { await app.refreshAll() }
             .navigationTitle("小哈电量")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -113,8 +113,11 @@ final class AppState: ObservableObject {
         transport.setAppInBackground(!fg)
         // BMS 连接在后台保持轮询（依赖 bluetooth-central 后台模式）
         bmsClient.setBackgroundStandbyMode(false)
-        // 回前台立即刷新一次云端兜底
-        if fg { refreshCloudNow() }
+        // 回前台（打开软件）立即全量刷新：BLE 立即扫一轮 + 云端兜底拉取
+        if fg {
+            transport.triggerXiaohaScanNow()
+            refreshCloudNow()
+        }
         resolve()
     }
 
@@ -148,6 +151,15 @@ final class AppState: ObservableObject {
 
     func triggerXiaohaScanNow() {
         transport.triggerXiaohaScanNow()
+    }
+
+    /// 下拉刷新：BLE 立即扫一轮 + 云端拉取，短暂等待让数据落到 UI。
+    @MainActor
+    func refreshAll() async {
+        transport.triggerXiaohaScanNow()
+        refreshCloudNow()
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        resolve()
     }
 
     /// 打开 / 关闭小哈绑定选择器（选择器打开期间保持连续扫描）。

@@ -804,37 +804,20 @@ static void drawScreen() {
     g->fillScreen(RGB565_BLACK);
     char buf[64];
 
-    // ===== 顶栏：标题 + 连接状态 =====
-    drawCn16(g, 14, 19, "小哈电量", C_MUTED);
-    if (g_wifiConnected) {
-        g->fillCircle(206, 15, 2, C_GREEN);
-        snprintf(buf, sizeof(buf), "%ddBm", (int)WiFi.RSSI());
-        drawCn16(g, 226 - widthCn16(buf), 19, buf, C_MUTED);
-    } else if (g_apActive) {
-        g->fillCircle(206, 15, 2, C_AMBER);
-        drawCn16(g, 226 - widthCn16("配网热点"), 19, "配网热点", C_AMBER);
-    } else {
-        g->fillCircle(206, 15, 2, C_RED);
-        drawCn16(g, 226 - widthCn16("无连接"), 19, "无连接", C_RED);
-    }
-    g->drawFastHLine(12, 27, 216, C_LINE);
+    // ===== SOC 标签 =====
+    drawCn16Centered(g, 120, 74, "电池电量", C_MUTED);
 
-    // ===== SOC 大数字 + 圆角电量条 =====
+    // ===== SOC 大数字 =====
     if (g_res.percent >= 0) {
         uint16_t socColor = g_res.percent >= 80 ? C_GREEN : (g_res.percent >= 20 ? C_TEXT : C_RED);
         char socNum[8];
         snprintf(socNum, sizeof(socNum), "%d", g_res.percent);
         int16_t wNum = widthNum64(socNum);
         int16_t x0 = 120 - (wNum + 4 + widthCn16("%")) / 2;
-        drawNum64(g, x0, 96, socNum, socColor);
-        drawCn16(g, x0 + wNum + 4, 96, "%", C_GREEN);
-        g->drawRoundRect(28, 108, 184, 12, 6, C_CARDLN);
-        if (g_res.percent > 0)
-            g->fillRoundRect(31, 111, (int)(178 * g_res.percent / 100.0), 6, 3,
-                             socColor == C_TEXT ? C_GREEN : socColor);
+        drawNum64(g, x0, 140, socNum, socColor);
+        drawCn16(g, x0 + wNum + 4, 140, "%", C_GREEN);
     } else {
-        drawNum64Centered(g, 120, 96, "--", C_MUTED);
-        g->drawRoundRect(28, 108, 184, 12, 6, C_CARDLN);
+        drawNum64Centered(g, 120, 140, "--", C_MUTED);
     }
 
     // ===== 来源徽章（药丸） =====
@@ -857,56 +840,8 @@ static void drawScreen() {
         badgeFg = C_MUTED; badgeBg = C_BADGE_GY;
     }
     int16_t bw = widthCn16(buf) + 20;
-    g->fillRoundRect(120 - bw / 2, 126, bw, 22, 11, badgeBg);
-    drawCn16Centered(g, 120, 142, buf, badgeFg);
-
-    // ===== 三数据卡片：电压 / 电流 / 功率 =====
-    const char* cardLabels[3] = { "电压", "电流", "功率" };
-    char cardVals[3][16];
-    if (!isnan(g_res.voltageV)) snprintf(cardVals[0], 16, "%.2fV", g_res.voltageV); else strcpy(cardVals[0], "--");
-    if (!isnan(g_res.currentA)) snprintf(cardVals[1], 16, "%.2fA", g_res.currentA); else strcpy(cardVals[1], "--");
-    if (!isnan(g_res.powerW))   snprintf(cardVals[2], 16, "%.1fW", g_res.powerW);   else strcpy(cardVals[2], "--");
-    for (int i = 0; i < 3; i++) {
-        int16_t cx = 46 + i * 74;
-        g->fillRoundRect(cx - 34, 158, 68, 46, 10, C_CARD);
-        g->drawRoundRect(cx - 34, 158, 68, 46, 10, C_CARDLN);
-        drawCn16Centered(g, cx, 179, cardLabels[i], C_MUTED);
-        drawCn16Centered(g, cx, 199, cardVals[i], C_TEXT);
-    }
-
-    // ===== 底部两行：压差/温度、单体或容量/IP 或错误 =====
-    drawCn16(g, 14, 222, "压差", C_MUTED);
-    if (g_res.deltaMv >= 0) snprintf(buf, sizeof(buf), "%dmV", g_res.deltaMv);
-    else strcpy(buf, "--");
-    drawCn16(g, 50, 222, buf, C_TEXT);
-    if (g_res.tempCount > 0)      snprintf(buf, sizeof(buf), "温度 %d°C", (int)g_res.temps[0]);
-    else if (!isnan(g_res.mosTemp)) snprintf(buf, sizeof(buf), "温度 %d°C", (int)g_res.mosTemp);
-    else                          strcpy(buf, "温度 --");
-    drawCn16(g, 226 - widthCn16(buf), 222, buf, C_TEXT);
-
-    char ipTxt[20];
-    if (g_wifiConnected) strncpy(ipTxt, WiFi.localIP().toString().c_str(), sizeof(ipTxt) - 1);
-    else if (g_apActive) strncpy(ipTxt, "192.168.4.1", sizeof(ipTxt) - 1);
-    else strcpy(ipTxt, "--");
-    ipTxt[sizeof(ipTxt) - 1] = '\0';
-
-    if (g_res.lastError.length()) {
-        // 有错误时：整行显示错误（红），IP 退居右侧
-        int16_t ipW = widthCn16(ipTxt);
-        int16_t maxChars = (226 - ipW - 14 - 12) / 8;   // ASCII ≈8px/字符
-        String err = g_res.lastError.substring(0, maxChars > 0 ? maxChars : 1);
-        drawCn16(g, 14, 236, err.c_str(), C_RED);
-    } else if (!isnan(g_res.cellMaxV)) {
-        snprintf(buf, sizeof(buf), "单体 %.3f/%.3fV", g_res.cellMaxV, g_res.cellMinV);
-        drawCn16(g, 14, 236, buf, C_MUTED);
-    } else if (!isnan(g_res.remainAh) && !isnan(g_res.capacityAh)) {
-        snprintf(buf, sizeof(buf), "容量 %.1f/%.1fAh", g_res.remainAh, g_res.capacityAh);
-        drawCn16(g, 14, 236, buf, C_MUTED);
-    } else if (!isnan(g_res.capacityAh)) {
-        snprintf(buf, sizeof(buf), "容量 %.0fAh", g_res.capacityAh);
-        drawCn16(g, 14, 236, buf, C_MUTED);
-    }
-    drawCn16(g, 226 - widthCn16(ipTxt), 236, ipTxt, C_MUTED);
+    g->fillRoundRect(120 - bw / 2, 160, bw, 22, 11, badgeBg);
+    drawCn16Centered(g, 120, 176, buf, badgeFg);
 }
 
 // ==================== Wi-Fi / AP ====================
@@ -1041,5 +976,15 @@ void loop() {
     cloudMaintain(nowMs);
     bleMaintain(nowMs);
     if (g_gfx && nowMs - g_lastDrawMs > 1000) { g_lastDrawMs = nowMs; drawScreen(); }
+    static uint32_t g_lastDiagMs = 0;
+    if (nowMs - g_lastDiagMs > 30000) {
+        g_lastDiagMs = nowMs;
+        resolve();
+        Serial.printf("[DISP] soc=%d%% src=%s age=%.0fs V=%.2f I=%.2f W=%.1f cellMax=%.3f capAh=%.1f temps=%d err=%s\n",
+                      g_res.percent, g_res.sourceTag.c_str(), g_res.ageSec,
+                      g_res.voltageV, g_res.currentA, g_res.powerW,
+                      g_res.cellMaxV, g_res.capacityAh, g_res.tempCount,
+                      g_res.lastError.length() ? g_res.lastError.c_str() : "-");
+    }
     delay(2);
 }

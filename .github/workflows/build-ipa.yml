@@ -45,7 +45,7 @@ jobs:
   build15_retry2:
     name: attempt-2 (macos-15)
     needs: build15
-    if: failure() || cancelled()
+    if: always() && needs.build15.result != 'success'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -70,7 +70,7 @@ jobs:
   build15_retry3:
     name: attempt-3 (macos-15)
     needs: build15_retry2
-    if: failure() || cancelled()
+    if: always() && needs.build15_retry2.result != 'success'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -119,7 +119,7 @@ jobs:
   build26_retry2:
     name: attempt-2 (macos-26)
     needs: build26
-    if: failure() || cancelled()
+    if: always() && needs.build26.result != 'success'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -144,7 +144,7 @@ jobs:
   build26_retry3:
     name: attempt-3 (macos-26)
     needs: build26_retry2
-    if: failure() || cancelled()
+    if: always() && needs.build26_retry2.result != 'success'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -170,10 +170,12 @@ jobs:
   # 让只有 git 通道（SSH 22）的本地环境能直接 pull 到成品。
   publish:
     name: publish IPA into repo
-    needs: [build26, build26_retry2, build26_retry3]
+    needs: [build15, build15_retry2, build15_retry3, build26, build26_retry2, build26_retry3]
     if: |
-      always() &&
-      (needs.build26.result == 'success' || needs.build26_retry2.result == 'success' || needs.build26_retry3.result == 'success')
+      always() && (
+        needs.build15.result == 'success' || needs.build15_retry2.result == 'success' || needs.build15_retry3.result == 'success' ||
+        needs.build26.result == 'success' || needs.build26_retry2.result == 'success' || needs.build26_retry3.result == 'success'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

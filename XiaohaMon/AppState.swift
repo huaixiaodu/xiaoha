@@ -32,6 +32,11 @@ final class AppState: ObservableObject {
     @Published var cloudState: HellobikeCloudState?
     @Published var cloudRefreshing = false
 
+    /// GATT 探测（协议逆向工具）
+    @Published var probeRunning = false
+    @Published var probeReport = ""
+    @Published var probeSheetOpen = false
+
     @Published var settings: BatterySettingsConfig {
         didSet {
             persist(settings, key: Self.settingsKey)
@@ -226,6 +231,35 @@ final class AppState: ObservableObject {
             cloud: cloudState,
             config: cloudConfig
         )
+    }
+
+    // MARK: - GATT 探测
+
+    /// 对当前绑定的小哈电池做一次 GATT 全枚举（连接 → 服务/特征 → 读值/收包）。
+    /// 结果进 probeReport（探测页展示），用于逆向电池电压/压差的真实数据通道。
+    func startGattProbe() {
+        guard !probeRunning else { return }
+        guard let id = settings.xiaohaBoundDeviceID, !id.isEmpty else {
+            appendLog("GATT 探测：请先绑定一块小哈电池")
+            return
+        }
+        probeRunning = true
+        probeReport = ""
+        appendLog("GATT 探测：连接 \(settings.xiaohaBoundPrefix ?? "电池") 中…")
+        XiaohaGattProbe.shared.run(deviceID: id, onLine: { [weak self] text in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.probeReport += text + "\n"
+                self.appendLog(text)
+            }
+        }, onFinish: { [weak self] ok in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.probeRunning = false
+                self.appendLog(ok ? "GATT 探测完成" : "GATT 探测提前结束")
+                self.resolve()
+            }
+        })
     }
 
     // MARK: - 云端兜底

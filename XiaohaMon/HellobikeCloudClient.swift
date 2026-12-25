@@ -97,11 +97,16 @@ public struct HellobikeCloudState: Codable, Equatable, Sendable {
     public var remainAh: Double?     // 剩余容量 = pct × capacity
     public var healthLevel: Int?
 
+    /// 哈啰拒绝实时数据接口（sell.* code 100 无权限——仅对商家/运维身份开放）。
+    /// 此时 voltage/current/单体/温度/铭牌永远拿不到，App 只能显示电量与租赁规格。
+    public var bmsAccessDenied: Bool
+
     public var lastError: String?
 
     public init() {
         self.fetchedAt = Date()
         self.tempsC = []
+        self.bmsAccessDenied = false
     }
 
     /// 云端数据的真实龄期（以电池上报时间为准，而非本地拉取时间）。
@@ -170,6 +175,11 @@ public final class HellobikeCloudClient: @unchecked Sendable {
 
     // MARK: 主入口
 
+    /// sell.* 实时数据接口的权限拒绝记忆（App 会话级）：普通租赁用户 token
+    /// 对这些接口一律返回 code 100「无权限操作」（2025-12 实测，与参数无关）。
+    /// 记忆后不再重复请求，避免每轮兜底白打两个被拒的请求。
+    private static var deniedActions: Set<String> = []
+
     /// 并行请求 4 个接口：getBatteryLifeInfo（必须成功）+ BMS 实时 + 租赁规格 + BMS 铭牌。
     public func fetch(config: HellobikeCloudConfig) async throws -> HellobikeCloudState {
         guard config.isReady else {
@@ -186,29 +196,30 @@ public final class HellobikeCloudClient: @unchecked Sendable {
             ],
             config: config
         )
-        async let bmsTask = call(
-            "switchpower.sell.batteryInfo.status",
-            extra: ["batteries": [["batteryNo": bn]], "batteryNo": bn],
-            config: config
-        )
         async let skuTask = call(
             "switchpower.user.getReceiveBatteryInfoV3",
             extra: ["cityCode": config.cityCode, "adCode": config.adCode],
             config: config
         )
-        async let plateTask = call(
+
+        let life = try await lifeTask
+        let sku = try? await skuTask
+        let bms = await callOptional(
+            "switchpower.sell.batteryInfo.status",
+            deniedKey: "bms",
+            extra: ["batteries": [["batteryNo": bn]], "batteryNo": bn],
+            config: config
+        )
+        let plate = await callOptional(
             "switchpower.sell.bms.param.config",
+            deniedKey: "plate",
             extra: ["batteries": [["batteryNo": bn]], "batteryNo": bn],
             config: config
         )
 
-        let life = try await lifeTask
-        let bms = try? await bmsTask       // 以下三个接口失败不影响兜底
-        let sku = try? await skuTask
-        let plate = try? await plateTask
-
         var state = HellobikeCloudState()
         state.fetchedAt = Date()
+        state.bmsAccessDenied = Self.deniedActions.contains("bms") || Self.deniedActions.contains("plate")
 
         // 1) 电量 + 上报时间
         let bind = (life["data"] as? [String: Any])?["bindBatteries"]
@@ -280,6 +291,20 @@ public final class HellobikeCloudClient: @unchecked Sendable {
     }
 
     // MARK: 请求层
+
+    /// 失败可容忍的调用：code 100（无权限）记入 deniedActions 不再重试；其余错误静默吞掉。
+    private func callOptional(_ action: String, deniedKey: String,
+                              extra: [String: Any], config: HellobikeCloudConfig) async -> [String: Any]? {
+        guard !Self.deniedActions.contains(deniedKey) else { return nil }
+        do {
+            return try await call(action, extra: extra, config: config)
+        } catch CloudError.apiCode(let code, _) where code == 100 {
+            Self.deniedActions.insert(deniedKey)
+            return nil
+        } catch {
+            return nil
+        }
+    }
 
     private func call(_ action: String, extra: [String: Any], config: HellobikeCloudConfig) async throws -> [String: Any] {
         var body: [String: Any] = [

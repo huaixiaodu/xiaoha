@@ -36,6 +36,13 @@ struct ConnectView: View {
                 BMSPickerSheet()
                     .environmentObject(app)
             }
+            .sheet(isPresented: Binding(
+                get: { app.probeSheetOpen },
+                set: { app.probeSheetOpen = $0 }
+            )) {
+                GattProbeSheet()
+                    .environmentObject(app)
+            }
         }
         .navigationViewStyle(.stack)
     }
@@ -71,6 +78,15 @@ struct ConnectView: View {
                     app.triggerXiaohaScanNow()
                 } label: {
                     Label("立即扫描一次", systemImage: "arrow.triangle.2.circlepath")
+                }
+                if app.settings.xiaohaBoundPrefix != nil {
+                    Button {
+                        app.startGattProbe()
+                        app.probeSheetOpen = true
+                    } label: {
+                        Label(app.probeRunning ? "探测中…" : "GATT 探测（逆向数据口）", systemImage: "stethoscope")
+                    }
+                    .disabled(app.probeRunning)
                 }
             }
         } header: {
@@ -295,7 +311,7 @@ struct ConnectView: View {
         } header: {
             Text("云端兜底")
         } footer: {
-            Text("蓝牙断开时自动从哈啰换电云端读取电池电量/电压/电流镜像（BLE 恢复后自动切回）。token/ticket 从哈啰 App 抓包获取，会过期（code 103），过期后重新抓包更新。凭据保存在本机。")
+            Text("蓝牙断开时自动从哈啰换电云端读取电池电量（BLE 恢复后自动切回）。token/ticket 从哈啰 App 抓包获取，会过期（code 103），过期后重新抓包更新。实测哈啰将电压/电流/单体压差等实时数据接口（sell.*）限制为商家权限（code 100），普通租赁账号只能拿到电量与租赁规格。")
         }
     }
 
@@ -314,6 +330,9 @@ struct ConnectView: View {
     private var cloudStatusText: String {
         guard let state = app.cloudState else { return "尚未拉取" }
         if let err = state.lastError, !err.isEmpty { return err }
+        if state.bmsAccessDenied {
+            return state.percent.map { "云端 \($0)% · 实时数据接口无权限" } ?? "实时数据接口无权限"
+        }
         guard let pct = state.percent else { return "无电量数据" }
         let time = state.reportTime.map {
             " 上报 " + $0.formatted(date: .omitted, time: .shortened)
@@ -324,6 +343,7 @@ struct ConnectView: View {
     private var cloudStatusColor: Color {
         guard let state = app.cloudState else { return .gray }
         if state.lastError != nil { return .red }
+        if state.bmsAccessDenied { return .orange }
         if state.isFresh(config: app.cloudConfig) { return .green }
         return .orange
     }
@@ -414,6 +434,54 @@ struct XiaohaPickerSheet: View {
         if p >= 60 { return .green }
         if p >= 30 { return .orange }
         return .red
+    }
+}
+
+// MARK: - GATT 探测报告
+
+struct GattProbeSheet: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if app.probeRunning {
+                        HStack {
+                            ProgressView()
+                            Text("连接电池并枚举 GATT 中（约 10~30 秒，请让电池在身边）…")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    if app.probeReport.isEmpty && !app.probeRunning {
+                        Text("尚未开始。关闭此页回到连接页点「GATT 探测」。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Text(app.probeReport.isEmpty ? " " : app.probeReport)
+                        .font(.system(size: 11, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding()
+            }
+            .navigationTitle("GATT 探测报告")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("重跑") {
+                        app.startGattProbe()
+                    }
+                    .disabled(app.probeRunning)
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
     }
 }
 

@@ -27,6 +27,9 @@
 #include <ArduinoOTA.h>
 #include <ArduinoJson.h>
 #include <NimBLEDevice.h>
+#include <NimBLEClient.h>
+#include <NimBLERemoteService.h>
+#include <NimBLERemoteCharacteristic.h>
 #include <nvs_flash.h>
 #include <time.h>
 #include <vector>
@@ -156,10 +159,18 @@ struct BleReading {
     String   mac;
     int      rssi = -200;
     uint32_t lastSeenMs = 0;   // millis 时间戳
+    NimBLEAddress addr;        // 含地址类型，GATT 连接用
 };
 static BleReading g_ble;
 static SemaphoreHandle_t g_bleMux;
 
+// BLE 探测：原始广播捕获（网页 /api/bleprobe?mode=adv 查看）
+static String   g_advCaptures;                 // 多行文本：RSSI/MAC/原始hex
+static uint32_t g_advCaptureLastMs = 0;        // 同一设备限流
+static String   g_advCaptureMac;
+
+/// 与 XiaohaAdvertisementParser.parse 等价的 C++ 实现：
+/// 名字 >= 8 字符、HBB 前缀、倒序找 SOC、其后 2~3 位数字 0-100
 /// 与 XiaohaAdvertisementParser.parse 等价的 C++ 实现：
 /// 名字 >= 8 字符、HBB 前缀、倒序找 SOC、其后 2~3 位数字 0-100
 static bool parseXiaohaName(const String& rawNameIn, int& outPct, String& outPrefix) {
@@ -252,14 +263,89 @@ class XiaohaScanCallbacks : public NimBLEScanCallbacks {
             g_ble.prefix    = prefix;
             g_ble.rawName   = name;
             g_ble.mac       = mac;
+            g_ble.addr      = dev->getAddress();
             // RSSI 指数平滑
             g_ble.rssi = (g_ble.rssi <= -200) ? rssi : (g_ble.rssi * 3 + rssi) / 4;
             g_ble.lastSeenMs = millis();
+
+            // 原始广播捕获（探测用）：同一设备 3 秒一条，环形文本最多 ~2400 字节
+            if (millis() - g_advCaptureLastMs > 3000 || !mac.equalsIgnoreCase(g_advCaptureMac)) {
+                g_advCaptureLastMs = millis();
+                g_advCaptureMac = mac;
+                std::string pl;
+                for (uint8_t b : dev->getPayload()) { pl.push_back((char)b); }
+                String hex; hex.reserve(pl.length() * 2 + 1);
+                for (unsigned char b : pl) {
+                    char hb[4]; snprintf(hb, sizeof(hb), "%02X", b); hex += hb;
+                }
+                String line = "RSSI " + String(rssi) + "dBm  " + mac + "  len=" + String((int)pl.length()) + "\n  " + hex + "\n";
+                String head = "[" + String(millis() / 1000) + "s] " + line;
+                g_advCaptures = head + g_advCaptures;
+                if (g_advCaptures.length() > 2400) g_advCaptures = g_advCaptures.substring(0, 2400);
+            }
             xSemaphoreGive(g_bleMux);
         }
     }
 };
 static XiaohaScanCallbacks g_scanCb;
+
+/// BLE 探测：主动连接绑定电池，枚举全部 GATT 服务/特征并读值（hex）。
+/// 返回报告文本；耗时约 5~15 秒（同步执行，调用方为 HTTP handler）。
+static String bleProbeGatt() {
+    if (!g_ble.valid || g_ble.mac.isEmpty())
+        return String("尚未发现电池广播（先扫描绑定）");
+    String report;
+    report.reserve(8192);
+    NimBLEScan* scan = NimBLEDevice::getScan();
+    if (scan->isScanning()) scan->stop();          // 连接前停扫避免干扰
+    NimBLEClient* cli = NimBLEDevice::createClient();
+    cli->setConnectTimeout(6);
+    if (!cli->connect(g_ble.addr, true, false, true)) {
+        NimBLEDevice::deleteClient(cli);
+        g_bleKick = true;
+        return String("连接失败：电池可能休眠/不在范围（不广播时无法直连）");
+    }
+    report += "已连接 " + g_ble.mac + "  MTU=" + String(cli->getMTU()) + "\n";
+    if (!cli->discoverAttributes()) {
+        cli->disconnect();
+        NimBLEDevice::deleteClient(cli);
+        g_bleKick = true;
+        return String("服务发现失败");
+    }
+    for (NimBLERemoteService* svc : cli->getServices()) {
+        char buf[96];
+        snprintf(buf, sizeof(buf), "\nSVC %s\n", svc->getUUID().toString().c_str());
+        report += buf;
+        for (NimBLERemoteCharacteristic* ch : svc->getCharacteristics()) {
+            char hb[5];
+            String props;
+            if (ch->canRead())      props += "R";
+            if (ch->canWrite())     props += "W";
+            if (ch->canNotify())    props += "N";
+            if (ch->canIndicate())  props += "I";
+            snprintf(buf, sizeof(buf), "  CHR %s h=%u [%s]",
+                     ch->getUUID().toString().c_str(), ch->getHandle(), props.c_str());
+            report += buf;
+            if (ch->canRead()) {
+                NimBLEAttValue v = ch->readValue();
+                report += "  read[" + String((unsigned)v.length()) + "] ";
+                const uint8_t* d = (const uint8_t*)v.data();
+                for (size_t i = 0; i < v.length() && report.length() < 11000; i++) {
+                    snprintf(hb, sizeof(hb), "%02X", d[i]);
+                    report += hb;
+                    if ((i & 15) == 15) report += " ";
+                }
+            }
+            report += "\n";
+            if (report.length() > 11000) { report += "...(截断)\n"; break; }
+        }
+        if (report.length() > 11000) break;
+    }
+    cli->disconnect();
+    NimBLEDevice::deleteClient(cli);
+    g_bleKick = true;                               // 探测完恢复扫描
+    return report;
+}
 
 // ==================== 云端状态 ====================
 struct CloudState {
@@ -695,6 +781,11 @@ a.cfg{display:block;text-align:center;color:#6b7280;font-size:12px;margin-top:10
 <div class="bm" id="bm">加载中…</div>
 <button class="sbtn" id="scanBtn" onclick="scanBle()">📡 扫描附近电池</button>
 <div id="devlist"></div>
+<div style="margin-top:10px">
+<button class="sbtn" id="advBtn" onclick="probeAdv()">🔍 抓广播原始包</button>
+<button class="sbtn" id="gattBtn" onclick="probeGatt()">🔌 GATT 枚举</button>
+</div>
+<pre id="probe" style="white-space:pre-wrap;word-break:break-all;font-size:11px;color:#9aa0a6;background:#0b0e13;border:1px solid #232830;border-radius:8px;padding:8px;margin-top:8px;max-height:260px;overflow:auto"></pre>
 </div>
 <div class="err" id="err"></div>
 <div class="foot" id="foot"></div>
@@ -765,6 +856,17 @@ async function scanBle(){
   document.getElementById('bm').innerHTML=(d.bound?('当前绑定：<b style="color:#67e8f9">'+d.bound+'</b>'):'当前绑定：自动（下一个发现的）')+' · <a href="#" onclick="unbind();return false;">解除绑定</a>';
  }catch(e){}
  b.textContent='📡 扫描附近电池';b.disabled=false;
+}
+async function probeAdv(){
+ const el=document.getElementById('probe');
+ el.textContent='抓取中…';
+ try{ el.textContent=await (await fetch('/api/bleprobe?mode=adv')).text(); }catch(e){ el.textContent='请求失败'; }
+}
+async function probeGatt(ev){
+ const b=document.getElementById('gattBtn'),el=document.getElementById('probe');
+ b.textContent='枚举中…（约10秒）';b.disabled=true;el.textContent='连接电池中…';
+ try{ el.textContent=await (await fetch('/api/bleprobe?mode=gatt')).text(); }catch(e){ el.textContent='请求失败'; }
+ b.textContent='🔌 GATT 枚举';b.disabled=false;
 }
 refreshBound();
 </script></main></body></html>)html";
@@ -847,6 +949,22 @@ static void setupRoutes() {
     g_server.on("/api/scan", HTTP_GET, [] {
         if (g_server.arg("kick") == "1") g_bleKick = true;   // 触发立即重扫一轮
         g_server.send(200, "application/json", scanJson());
+    });
+    g_server.on("/api/bleprobe", HTTP_GET, [] {
+        String mode = g_server.arg("mode");
+        if (mode == "gatt") {
+            // 同步枚举 5~15 秒，期间该请求阻塞返回
+            g_server.send(200, "text/plain; charset=utf-8", bleProbeGatt());
+        } else {
+            // 默认 mode=adv：最近捕获的原始广播
+            String out;
+            if (xSemaphoreTake(g_bleMux, pdMS_TO_TICKS(200))) {
+                out = g_advCaptures;
+                xSemaphoreGive(g_bleMux);
+            }
+            g_server.send(200, "text/plain; charset=utf-8",
+                          out.length() ? out : String("暂无捕获——等电池广播一轮（~3 秒）再刷新"));
+        }
     });
     g_server.on("/bind", HTTP_POST, [] {
         String mac = g_server.arg("mac"); mac.trim(); mac.toUpperCase();

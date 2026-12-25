@@ -27,16 +27,29 @@ workflows:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             2>&1 | tee build.log
+          echo "===SYMROOT contents==="
+          ls -R build | head -40 || true
       - name: Package .app -> unsigned .ipa
         script: |
           set -e
           cd $CM_BUILD_DIR
-          test -d build/Release-iphoneos/XiaohaMon.app
+          echo "=== locate XiaohaMon.app ==="
+          APP=$(find "$CM_BUILD_DIR" -type d -name "XiaohaMon.app" -path "*Release-iphoneos*" 2>/dev/null | head -1)
+          if [ -z "$APP" ]; then
+            APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" -type d -name "XiaohaMon.app" -path "*Release-iphoneos*" 2>/dev/null | head -1)
+          fi
+          echo "APP=$APP"
+          test -n "$APP" || { echo "XiaohaMon.app not found"; find "$CM_BUILD_DIR" -maxdepth 3 -type d -name "*.app"; exit 1; }
+          APPDIR=$(dirname "$APP")
+          cd "$APPDIR"
           rm -rf Payload XiaohaMon-unsigned.ipa
           mkdir -p Payload
-          cp -R build/Release-iphoneos/XiaohaMon.app Payload/XiaohaMon.app
+          cp -R "$APP" Payload/XiaohaMon.app
           zip -qry XiaohaMon-unsigned.ipa Payload
+          mv XiaohaMon-unsigned.ipa "$CM_BUILD_DIR/XiaohaMon-unsigned.ipa"
+          cd "$CM_BUILD_DIR"
           ls -lh XiaohaMon-unsigned.ipa
+          unzip -l XiaohaMon-unsigned.ipa | head -15
     artifacts:
       - XiaohaMon-unsigned.ipa
       - build.log

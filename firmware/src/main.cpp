@@ -189,6 +189,18 @@ static bool parseXiaohaName(const String& rawNameIn, int& outPct, String& outPre
     return true;
 }
 
+// 附近发现的小哈电池（供网页扫描/绑定展示）
+struct BleDiscovered {
+    char     name[24];
+    char     mac[18];
+    char     prefix[20];
+    int8_t   rssi;
+    int      soc;
+    uint32_t lastMs;
+};
+static std::vector<BleDiscovered> g_discovered;   // g_bleMux 保护
+static volatile bool g_bleKick = false;           // 网页请求立即重扫
+
 // NimBLE 2.x 扫描回调（在 NimBLE 线程，只做轻拷贝）
 class XiaohaScanCallbacks : public NimBLEScanCallbacks {
     void onResult(const NimBLEAdvertisedDevice* dev) override {
@@ -200,14 +212,32 @@ class XiaohaScanCallbacks : public NimBLEScanCallbacks {
 
         String mac(dev->getAddress().toString().c_str());
         int rssi = dev->getRSSI();
-        // 绑定过滤：已绑 MAC 时只收绑定的；未绑定时自动绑定第一个见到的
-        if (g_cfg.boundPrefix.length() || g_cfg.boundMac.length()) {
-            bool ok = false;
-            if (g_cfg.boundMac.length() && mac.equalsIgnoreCase(g_cfg.boundMac)) ok = true;
-            if (!ok && g_cfg.boundPrefix.length() && prefix.equalsIgnoreCase(g_cfg.boundPrefix)) ok = true;
-            if (!ok) return;
-        }
         if (xSemaphoreTake(g_bleMux, pdMS_TO_TICKS(50))) {
+            // 发现列表 upsert（绑定过滤之前，供网页扫描/绑定展示）
+            bool found = false;
+            for (auto& d : g_discovered) {
+                if (mac.equalsIgnoreCase(d.mac)) {
+                    found = true;
+                    d.rssi = (int8_t)rssi; d.soc = pct; d.lastMs = millis();
+                    strncpy(d.name, name.c_str(), sizeof(d.name) - 1);
+                    break;
+                }
+            }
+            if (!found && g_discovered.size() < 12) {
+                BleDiscovered nd = {};
+                strncpy(nd.name, name.c_str(), sizeof(nd.name) - 1);
+                strncpy(nd.mac, mac.c_str(), sizeof(nd.mac) - 1);
+                strncpy(nd.prefix, prefix.c_str(), sizeof(nd.prefix) - 1);
+                nd.rssi = (int8_t)rssi; nd.soc = pct; nd.lastMs = millis();
+                g_discovered.push_back(nd);
+            }
+            // 绑定过滤：已绑 MAC 时只收绑定的；未绑定时自动绑定第一个见到的
+            if (g_cfg.boundPrefix.length() || g_cfg.boundMac.length()) {
+                bool ok = false;
+                if (g_cfg.boundMac.length() && mac.equalsIgnoreCase(g_cfg.boundMac)) ok = true;
+                if (!ok && g_cfg.boundPrefix.length() && prefix.equalsIgnoreCase(g_cfg.boundPrefix)) ok = true;
+                if (!ok) { xSemaphoreGive(g_bleMux); return; }
+            }
             if (!g_ble.valid || g_cfg.boundMac.isEmpty()) {
                 // 未绑定状态：记住这台
                 g_cfg.boundMac = mac;
@@ -635,6 +665,16 @@ font-variant-numeric:tabular-nums;background:linear-gradient(180deg,#4ade80,#16a
 .err{color:#f87171;font-size:13px;margin-top:10px;text-align:center;min-height:18px}
 .foot{text-align:center;font-size:11px;color:#5f6368;margin-top:18px}
 a.cfg{display:block;text-align:center;color:#6b7280;font-size:12px;margin-top:10px}
+.ble{background:#1a1d23;border-radius:14px;padding:12px 14px;margin-top:12px}
+.ble .k{font-size:12px;color:#9aa0a6;margin-bottom:4px}
+.ble .bm{font-size:12px;color:#9aa0a6;margin:6px 0}
+.ble .bm a{color:#6b7280;text-decoration:none}
+.sbtn{width:100%;margin-top:8px;background:#0c2a3d;color:#7dd3fc;border:1px solid #155e75;border-radius:10px;padding:9px;font-size:14px}
+.dev{display:flex;align-items:center;gap:8px;background:#14171c;border-radius:10px;padding:8px 10px;margin-top:8px;font-size:13px}
+.dev .n{flex:1;min-width:0}
+.dev .r{color:#9aa0a6;font-size:11px}
+.dev button{width:auto;margin:0;background:#16a34a;color:#fff;border:0;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:600}
+.dev button.cur{background:#374151}
 </style></head><body><main>
 <h1>🔋 小哈电量 · XiaohaMon</h1>
 <div class="big"><span class="pct" id="pct">--</span><span class="unit">%</span></div>
@@ -649,6 +689,12 @@ a.cfg{display:block;text-align:center;color:#6b7280;font-size:12px;margin-top:10
 <div class="card"><div class="k">单体压差</div><div class="v" id="delta">--</div></div>
 <div class="card"><div class="k">温度</div><div class="v" id="temp" style="font-size:15px">--</div></div>
 <div class="card"><div class="k">健康度 / 型号</div><div class="v" id="health" style="font-size:15px">--</div></div>
+</div>
+<div class="ble">
+<div class="k">蓝牙绑定</div>
+<div class="bm" id="bm">加载中…</div>
+<button class="sbtn" id="scanBtn" onclick="scanBle()">📡 扫描附近电池</button>
+<div id="devlist"></div>
 </div>
 <div class="err" id="err"></div>
 <div class="foot" id="foot"></div>
@@ -681,6 +727,46 @@ async function tick(){
  }catch(e){}
 }
 tick();setInterval(tick,2000);
+async function refreshBound(){
+ try{
+  const d=await (await fetch('/api/scan')).json();
+  document.getElementById('bm').innerHTML=(d.bound?('当前绑定：<b style="color:#67e8f9">'+d.bound+'</b>'):'当前绑定：自动（下一个发现的）')+' · <a href="#" onclick="unbind();return false;">解除绑定</a>';
+ }catch(e){}
+}
+async function doBind(mac,pre){
+ await fetch('/bind',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'mac='+encodeURIComponent(mac)+'&prefix='+encodeURIComponent(pre||'')});
+ scanBle();
+}
+async function unbind(){
+ await fetch('/bind',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'mac=none'});
+ scanBle();
+}
+async function scanBle(){
+ const b=document.getElementById('scanBtn');
+ b.textContent='扫描中…（约 5 秒）';b.disabled=true;
+ try{
+  await fetch('/api/scan?kick=1');
+  await new Promise(r=>setTimeout(r,5000));
+  const d=await (await fetch('/api/scan')).json();
+  const el=document.getElementById('devlist'); el.innerHTML='';
+  if(!d.devices.length){
+   el.innerHTML='<div style="color:#9aa0a6;font-size:12px;margin-top:8px">未发现小哈电池。电池休眠时不发蓝牙广播——把电池装上电动车（或轻晃唤醒）再扫描。</div>';
+  }
+  d.devices.forEach(v=>{
+   const row=document.createElement('div');row.className='dev';
+   row.innerHTML='<div class="n"><b>'+v.name+'</b><br><span class="r">'+v.mac+' · '+v.rssi+'dBm</span></div><span class="r">SOC '+v.soc+'%</span>';
+   const btn=document.createElement('button');
+   const isCur=(v.mac.toUpperCase()==d.bound.toUpperCase());
+   btn.textContent=isCur?'当前绑定':'绑定';
+   if(isCur)btn.className='cur';
+   btn.onclick=()=>doBind(v.mac,v.prefix);
+   row.appendChild(btn);el.appendChild(row);
+  });
+  document.getElementById('bm').innerHTML=(d.bound?('当前绑定：<b style="color:#67e8f9">'+d.bound+'</b>'):'当前绑定：自动（下一个发现的）')+' · <a href="#" onclick="unbind();return false;">解除绑定</a>';
+ }catch(e){}
+ b.textContent='📡 扫描附近电池';b.disabled=false;
+}
+refreshBound();
 </script></main></body></html>)html";
 
 static const char SETUP_HTML[] PROGMEM = R"html(<!DOCTYPE html>
@@ -736,9 +822,53 @@ static void sendSetupPage() {
     g_server.send(200, "text/html", p);
 }
 
+static String scanJson() {
+    String s = "{\"devices\":[";
+    if (xSemaphoreTake(g_bleMux, pdMS_TO_TICKS(100))) {
+        uint32_t now = millis();
+        bool first = true;
+        for (auto& d : g_discovered) {
+            if (now - d.lastMs > 600000) continue;   // 10 分钟内见过的才列出
+            if (!first) s += ",";
+            first = false;
+            s += "{\"name\":\"" + String(d.name) + "\",\"mac\":\"" + String(d.mac) +
+                 "\",\"prefix\":\"" + String(d.prefix) + "\",\"rssi\":" + String((int)d.rssi) +
+                 ",\"soc\":" + String(d.soc) + "}";
+        }
+        xSemaphoreGive(g_bleMux);
+    }
+    s += "],\"bound\":\"" + g_cfg.boundMac + "\",\"boundPrefix\":\"" + g_cfg.boundPrefix + "\"}";
+    return s;
+}
+
 static void setupRoutes() {
     g_server.on("/", HTTP_GET, [] { g_server.send_P(200, "text/html", DASHBOARD_HTML); });
     g_server.on("/api", HTTP_GET, [] { g_server.send(200, "application/json", apiJson()); });
+    g_server.on("/api/scan", HTTP_GET, [] {
+        if (g_server.arg("kick") == "1") g_bleKick = true;   // 触发立即重扫一轮
+        g_server.send(200, "application/json", scanJson());
+    });
+    g_server.on("/bind", HTTP_POST, [] {
+        String mac = g_server.arg("mac"); mac.trim(); mac.toUpperCase();
+        String pre = g_server.arg("prefix"); pre.trim(); pre.toUpperCase();
+        if (mac.isEmpty() || mac == "NONE") {
+            // 解除绑定：回到自动绑定模式
+            g_cfg.boundMac = ""; g_cfg.boundPrefix = "";
+            g_ble.valid = false;
+            configSave();
+            Serial.println("[BLE] binding cleared (web), auto-bind mode");
+            g_server.send(200, "application/json", "{\"ok\":true,\"bound\":\"\"}");
+            return;
+        }
+        if (mac.length() != 17 || mac[2] != ':') {
+            g_server.send(400, "application/json", "{\"ok\":false,\"error\":\"bad mac\"}");
+            return;
+        }
+        g_cfg.boundMac = mac; g_cfg.boundPrefix = pre;
+        configSave();
+        Serial.printf("[BLE] bound via web: %s (prefix %s)\n", mac.c_str(), pre.c_str());
+        g_server.send(200, "application/json", "{\"ok\":true,\"bound\":\"" + mac + "\"}");
+    });
     g_server.on("/setup", HTTP_GET, [] { sendSetupPage(); });
     g_server.on("/setup", HTTP_POST, [] {
         if (g_server.hasArg("ssid"))    g_cfg.wifiSsid  = g_server.arg("ssid");
@@ -962,6 +1092,14 @@ static void cloudMaintain(uint32_t nowMs) {
 static void bleMaintain(uint32_t nowMs) {
     if (!g_cfg.bleEnabled) return;
     NimBLEScan* scan = NimBLEDevice::getScan();
+    if (g_bleKick) {
+        // 网页点了扫描：本轮循环结束后立即重开一轮扫描窗
+        if (!scan->isScanning()) {
+            g_bleKick = false;
+            scan->start(BLE_SCAN_WINDOW_S, false);
+        }
+        return;
+    }
     if (!scan->isScanning() && nowMs - g_ble.lastSeenMs > BLE_SCAN_PERIOD_MS - BLE_SCAN_WINDOW_S * 1000) {
         scan->start(BLE_SCAN_WINDOW_S, false);   // onScanEnd 由回调自动结束，这里兜底重启
     }

@@ -227,7 +227,7 @@ struct CloudState {
     double   skuVolt = NAN, skuAh = NAN, nameplateAh = NAN, capacityAh = NAN, remainAh = NAN;
     String   nameplateModel;
     int      healthLevel = -1;
-    long     reportTimeMs = 0;        // 电池上报时间（epoch ms，0=未知）
+    long long reportTimeMs = 0;       // 电池上报时间（epoch ms，0=未知；必须int64，32位long会溢出）
     uint32_t fetchedMs = 0;           // 本地拉取时刻 millis
     long     reportAgeAtFetch = -1;   // 拉取时刻的上报龄期（秒，NTP 可用才有意义）
     String   lastError;
@@ -244,7 +244,7 @@ static double cloudAgeSec(uint32_t nowMs) {
     if (!g_cloud.valid) return NAN;
     double local = (double)(nowMs - g_cloud.fetchedMs) / 1000.0;
     if (ntpSynced() && g_cloud.reportTimeMs > 0) {
-        long reported = (long)time(nullptr) - g_cloud.reportTimeMs / 1000;
+        long long reported = (long long)time(nullptr) - g_cloud.reportTimeMs / 1000;
         if (reported < 0) reported = 0;
         // 上报龄期 = 拉取时龄期 + 拉取后经过
         if (g_cloud.reportAgeAtFetch >= 0) return (double)g_cloud.reportAgeAtFetch + local;
@@ -376,7 +376,7 @@ static bool cloudFetch() {
     if (isnan(pct)) { g_cloud.valid = false; g_cloud.lastError = "云端响应解析失败"; return false; }
     g_cloud.percent = (int)constrain(pct, 0, 100);
     double ms = jsonNum(bind["reportTime"]);
-    g_cloud.reportTimeMs = (ms > 0) ? (long)ms : 0;
+    g_cloud.reportTimeMs = (ms > 0) ? (long long)ms : 0;
     double lv = jsonNum(bind["level"]);
     g_cloud.healthLevel = isnan(lv) ? -1 : (int)lv;
 
@@ -384,7 +384,7 @@ static bool cloudFetch() {
     g_cloud.fetchedMs = nowMs;
     g_cloud.reportAgeAtFetch = -1;
     if (ntpSynced() && g_cloud.reportTimeMs > 0)
-        g_cloud.reportAgeAtFetch = max(0L, (long)time(nullptr) - g_cloud.reportTimeMs / 1000);
+        g_cloud.reportAgeAtFetch = (long long)max(0LL, (long long)time(nullptr) - g_cloud.reportTimeMs / 1000);
 
     // 2) BMS 实时镜像（失败不影响兜底）
     String extraBms = String("{\"batteries\":[{\"batteryNo\":\"") + bn + "\"}],\"batteryNo\":\"" + bn + "\"}";
@@ -488,6 +488,12 @@ static void resolve() {
     } else if (cloudFresh) {
         r.percent = g_cloud.percent;
         r.sourceTag = "哈啰云端";
+        r.ageSec = cAge;
+        r.deviceName = "电池 " + g_cfg.batteryNo;
+    } else if (g_cloud.valid && g_cloud.percent >= 0) {
+        // 云端读数已过期（电池休眠长时间未上报）：仍显示，明确标注旧数据
+        r.percent = g_cloud.percent;
+        r.sourceTag = "云端(旧)";
         r.ageSec = cAge;
         r.deviceName = "电池 " + g_cfg.batteryNo;
     } else {

@@ -38,7 +38,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            | tee build.log | tail -30
+            2>&1 | tee build.log
           APP="build/Release-iphoneos/XiaohaMon.app"
           test -d "$APP" || { echo "missing $APP"; exit 1; }
           rm -rf Payload XiaohaMon-unsigned.ipa
@@ -86,7 +86,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            | tee build.log | tail -30
+            2>&1 | tee build.log
           APP="build/Release-iphoneos/XiaohaMon.app"
           test -d "$APP" || { echo "missing $APP"; exit 1; }
           rm -rf Payload XiaohaMon-unsigned.ipa
@@ -134,7 +134,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            | tee build.log | tail -30
+            2>&1 | tee build.log
           APP="build/Release-iphoneos/XiaohaMon.app"
           test -d "$APP" || { echo "missing $APP"; exit 1; }
           rm -rf Payload XiaohaMon-unsigned.ipa

@@ -1,7 +1,5 @@
 # Codemagic 构建配置 — XiaohaMon 未签名 IPA
-# 在 codemagic.io 选择本仓库 → 选 workflow "Build unsigned IPA" → Start build。
-# 免费层每月 500 分钟，本工程单次构建约 5-10 分钟。
-
+# xcodegen 现场生成工程 → xcodebuild 未签名 → 打包 IPA
 workflows:
   xiaohamon-ipa:
     name: Build unsigned IPA
@@ -10,46 +8,10 @@ workflows:
     environment:
       groups: []
     scripts:
-      - name: Generate project & build (unsigned, device SDK)
+      - name: Build & package unsigned IPA (Tools/ci_build.sh)
         script: |
-          set -e
           cd $CM_BUILD_DIR
-          python3 Tools/gen_pbxproj.py
-          xcodebuild \
-            -project XiaohaMon.xcodeproj \
-            -target XiaohaMon \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination "generic/platform=iOS" \
-            build \
-            SYMROOT=build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            2>&1 | tee build.log
-          echo "===SYMROOT contents==="
-          ls -R build | head -40 || true
-      - name: Package .app -> unsigned .ipa
-        script: |
-          set -e
-          cd $CM_BUILD_DIR
-          echo "=== locate XiaohaMon.app ==="
-          APP=$(find "$CM_BUILD_DIR" -type d -name "XiaohaMon.app" -path "*Release-iphoneos*" 2>/dev/null | head -1)
-          if [ -z "$APP" ]; then
-            APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" -type d -name "XiaohaMon.app" -path "*Release-iphoneos*" 2>/dev/null | head -1)
-          fi
-          echo "APP=$APP"
-          test -n "$APP" || { echo "XiaohaMon.app not found"; find "$CM_BUILD_DIR" -maxdepth 3 -type d -name "*.app"; exit 1; }
-          APPDIR=$(dirname "$APP")
-          cd "$APPDIR"
-          rm -rf Payload XiaohaMon-unsigned.ipa
-          mkdir -p Payload
-          cp -R "$APP" Payload/XiaohaMon.app
-          zip -qry XiaohaMon-unsigned.ipa Payload
-          mv XiaohaMon-unsigned.ipa "$CM_BUILD_DIR/XiaohaMon-unsigned.ipa"
-          cd "$CM_BUILD_DIR"
-          ls -lh XiaohaMon-unsigned.ipa
-          unzip -l XiaohaMon-unsigned.ipa | head -15
+          bash Tools/ci_build.sh
     artifacts:
       - XiaohaMon-unsigned.ipa
       - build.log

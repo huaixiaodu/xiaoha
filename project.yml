@@ -1,0 +1,31 @@
+# XcodeGen 项目定义 — XiaohaMon
+# 生成工程：brew install xcodegen && xcodegen generate
+# 生成的 XiaohaMon.xcodeproj 不入库（见 .gitignore），CI 每次现场生成。
+name: XiaohaMon
+options:
+  bundleIdPrefix: com.xiaohamon
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: "NO"
+    INFOPLIST_FILE: XiaohaMon/Info.plist
+    SWIFT_STRICT_CONCURRENCY: minimal
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 1.0
+targets:
+  XiaohaMon:
+    type: application
+    platform: iOS
+    sources:
+      - path: XiaohaMon
+        excludes:
+          - "Info.plist"
+      - path: Vendor/NinebotDash
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.xiaohamon.battery
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_UILaunchScreen_Generation: "NO"

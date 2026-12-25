@@ -1,0 +1,251 @@
+# -*- coding: utf-8 -*-
+"""
+Generate compact CJK font header for XiaohaMon ST7789 UI.
+Format: row-major bitmap, 8 pixels per byte, MSB = leftmost pixel.
+Paired with hand-written drawCn16()/drawNum52() renderers in the header.
+"""
+import freetype
+import os
+
+FACE_PATH = r"C:\Windows\Fonts\msyh.ttc"
+
+# All CJK chars used by the on-screen UI (deduplicated)
+CN_CHARS = (
+    "小哈电量池牙广播啰云旧秒分时前天"
+    "压电流功率差温容未绑定等待扫描失败"
+    "无据热点配已连接在线离就健康度剩休"
+    "眠充中网数单体绪"
+)
+# Extra non-ASCII symbols used by UI strings
+SPECIAL_CPS = [0x00B7, 0x00B0]  # middle dot, degree sign
+
+ASCII_FIRST, ASCII_LAST = 0x20, 0x7E
+
+OUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "xiaoha_fonts.h")
+
+
+def render_glyph(face, cp):
+    face.load_char(chr(cp), freetype.FT_LOAD_RENDER)
+    g = face.glyph
+    bmp = g.bitmap
+    w, h, pitch = bmp.width, bmp.rows, bmp.pitch
+    if h == 0 or w == 0:
+        return None
+    rows = []
+    for r in range(h):
+        base = r * pitch
+        if pitch < 0:
+            base = -base
+        row = []
+        for c in range(w):
+            v = bmp.buffer[base + c]
+            row.append(1 if v >= 128 else 0)
+        rows.append(row)
+    packed = bytearray()
+    for row in rows:
+        for i in range(0, w, 8):
+            byte = 0
+            for b in range(8):
+                if i + b < w and row[i + b]:
+                    byte |= 1 << (7 - b)
+            packed.append(byte)
+    adv = g.advance.x // 64
+    return w, h, max(adv, 1), g.bitmap_left, g.bitmap_top, bytes(packed)
+
+
+def build_font(entries):
+    """entries: list of (cp, glyph_or_None). Returns (metas, pool_bytes)."""
+    bitmap_pool = bytearray()
+    metas = []
+    for cp, gl in entries:
+        if gl is None:
+            metas.append((cp, 0, 0, 8, 0, 0, len(bitmap_pool)))
+            continue
+        w, h, adv, xo, yo, data = gl
+        metas.append((cp, w, h, adv, xo, -yo, len(bitmap_pool)))
+        bitmap_pool.extend(data)
+    return metas, bytes(bitmap_pool)
+
+
+HELPERS = """
+// ---- lookup + render helpers ----
+static const XiaohaGlyph *xhFind(const XiaohaGlyph *arr, int n, uint16_t cp) {
+  int lo = 0, hi = n - 1;
+  while (lo <= hi) {
+    int mid = (lo + hi) >> 1;
+    uint16_t v = pgm_read_word(&arr[mid].cp);
+    if (v == cp) return &arr[mid];
+    if (v < cp) lo = mid + 1; else hi = mid - 1;
+  }
+  return nullptr;
+}
+
+static void xhDrawGlyph(Arduino_GFX *gfx, const uint8_t *pool, const XiaohaGlyph *g,
+                        int16_t px, int16_t baseline, uint16_t color) {
+  uint8_t w = pgm_read_byte(&g->w), h = pgm_read_byte(&g->h);
+  int16_t x0 = px + (int8_t)pgm_read_byte(&g->xOff);
+  int16_t y0 = baseline + (int8_t)pgm_read_byte(&g->yOff);
+  uint16_t off = pgm_read_word(&g->off);
+  gfx->startWrite();
+  for (uint8_t r = 0; r < h; r++) {
+    int16_t yy = y0 + r;
+    int16_t segStart = -1;
+    uint8_t rowW = (w + 7) >> 3;
+    for (uint8_t c = 0; c < w; c++) {
+      uint8_t byte = pgm_read_byte(&pool[off + (uint16_t)r * rowW + (c >> 3)]);
+      bool on = (byte >> (7 - (c & 7))) & 1;
+      if (on && segStart < 0) segStart = c;
+      if ((!on || c == w - 1) && segStart >= 0) {
+        int16_t segEnd = on ? c : c - 1;
+        gfx->writeFastHLine(x0 + segStart, yy, segEnd - segStart + 1, color);
+        segStart = -1;
+      }
+    }
+  }
+  gfx->endWrite();
+}
+
+static void xhDrawStr(Arduino_GFX *gfx, const uint8_t *pool, const XiaohaGlyph *arr, int n,
+                      uint8_t defaultAdv, int16_t x, int16_t baseline, const char *s, uint16_t color) {
+  int16_t pen = x;
+  while (*s) {
+    uint16_t cp = (uint8_t)*s;
+    uint8_t len = 1;
+    if (cp >= 0xF0) { cp = ((cp & 0x07) << 18); len = 4; }
+    else if (cp >= 0xE0) { cp = ((cp & 0x0F) << 12); len = 3; }
+    else if (cp >= 0xC0) { cp = ((cp & 0x1F) << 6); len = 2; }
+    s++;
+    for (uint8_t i = 1; i < len && *s; i++) { cp |= ((uint8_t)*s++ & 0x3F) << (6 * (len - 1 - i)); }
+    const XiaohaGlyph *g = xhFind(arr, n, cp);
+    if (g) {
+      xhDrawGlyph(gfx, pool, g, pen, baseline, color);
+      pen += pgm_read_byte(&g->adv);
+    } else {
+      pen += defaultAdv;
+    }
+  }
+}
+
+static int16_t xhStrWidth(const XiaohaGlyph *arr, int n, uint8_t defaultAdv, const char *s) {
+  int16_t wsum = 0;
+  while (*s) {
+    uint16_t cp = (uint8_t)*s;
+    uint8_t len = 1;
+    if (cp >= 0xF0) { cp = ((cp & 0x07) << 18); len = 4; }
+    else if (cp >= 0xE0) { cp = ((cp & 0x0F) << 12); len = 3; }
+    else if (cp >= 0xC0) { cp = ((cp & 0x1F) << 6); len = 2; }
+    s++;
+    for (uint8_t i = 1; i < len && *s; i++) { cp |= ((uint8_t)*s++ & 0x3F) << (6 * (len - 1 - i)); }
+    const XiaohaGlyph *g = xhFind(arr, n, cp);
+    wsum += g ? pgm_read_byte(&g->adv) : defaultAdv;
+  }
+  return wsum;
+}
+"""
+
+
+def emit_header(path, fonts):
+    lines = []
+    lines.append("#pragma once")
+    lines.append("#include <Arduino.h>")
+    lines.append("#include <Arduino_GFX_Library.h>")
+    lines.append("")
+    lines.append("// Auto-generated by tools/gen_fonts.py - do not edit by hand")
+    lines.append("// Bitmap format: row-major, 8 px per byte, MSB = leftmost pixel")
+    lines.append("")
+    lines.append("struct XiaohaGlyph {")
+    lines.append("  uint16_t cp;    // unicode codepoint")
+    lines.append("  uint8_t w, h;   // bitmap size in pixels")
+    lines.append("  uint8_t adv;    // cursor advance in pixels")
+    lines.append("  int8_t xOff;    // bitmap left offset from pen x")
+    lines.append("  int8_t yOff;    // bitmap top offset from baseline (negative = above)")
+    lines.append("  uint16_t off;   // byte offset into bitmap pool")
+    lines.append("};")
+    lines.append("")
+    for fname, fn_base, metas, pool, pool_name, glyph_arr in fonts:
+        lines.append("// ---- %s : %d glyphs, pool %d bytes ----" % (fname, len(metas), len(pool)))
+        lines.append("static const uint8_t %s[] PROGMEM = {" % pool_name)
+        for i in range(0, len(pool), 16):
+            chunk = pool[i:i + 16]
+            lines.append("  " + ",".join("0x%02X" % b for b in chunk) + ",")
+        lines.append("};")
+        lines.append("static const XiaohaGlyph %s[] = {" % glyph_arr)
+        for (cp, w, h, adv, xo, yo, off) in metas:
+            lines.append("  {0x%04X,%d,%d,%d,%d,%d,%d}," % (cp, w, h, adv, xo, yo, off))
+        lines.append("};")
+        lines.append("")
+    lines.append(HELPERS)
+    wrappers = []
+    for fname, fn_base, metas, pool, pool_name, glyph_arr in fonts:
+        n = len(metas)
+        default_adv = 34 if "num" in fname else 8
+        wrappers.append(
+            "static inline void draw%s(Arduino_GFX *gfx, int16_t x, int16_t baseline, const char *s, uint16_t color) {\n"
+            "  xhDrawStr(gfx, %s, %s, %d, %d, x, baseline, s, color);\n"
+            "}\n"
+            "static inline int16_t width%s(const char *s) {\n"
+            "  return xhStrWidth(%s, %d, %d, s);\n"
+            "}\n"
+            "static inline void draw%sCentered(Arduino_GFX *gfx, int16_t cx, int16_t baseline, const char *s, uint16_t color) {\n"
+            "  int16_t w = width%s(s);\n"
+            "  xhDrawStr(gfx, %s, %s, %d, %d, cx - w / 2, baseline, s, color);\n"
+            "}" % (
+                fn_base, pool_name, glyph_arr, n, default_adv,
+                fn_base, glyph_arr, n, default_adv,
+                fn_base, fn_base, pool_name, glyph_arr, n, default_adv,
+            ))
+        wrappers.append("")
+    lines.extend(wrappers)
+
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    print("written:", os.path.abspath(path))
+
+
+def main():
+    face = freetype.Face(FACE_PATH)
+    print("font family:", face.family_name)
+
+    # CN font @16px
+    face.set_pixel_sizes(0, 16)
+    cn_entries = []
+    for ch in sorted(set(CN_CHARS)):
+        cn_entries.append((ord(ch), render_glyph(face, ord(ch))))
+    for cp in SPECIAL_CPS:
+        cn_entries.append((cp, render_glyph(face, cp)))
+    for cp in range(ASCII_FIRST, ASCII_LAST + 1):
+        cn_entries.append((cp, render_glyph(face, cp)))
+    cn_entries.sort(key=lambda e: e[0])
+    cn_metas, cn_pool = build_font(cn_entries)
+
+    # Num font @64px (digits + separators for big SOC readout)
+    face.set_pixel_sizes(0, 64)
+    num_chars = "0123456789.-% "
+    num_entries = []
+    for ch in sorted(set(num_chars)):
+        num_entries.append((ord(ch), render_glyph(face, ord(ch))))
+    num_entries.sort(key=lambda e: e[0])
+    num_metas, num_pool = build_font(num_entries)
+
+    print("cn16: %d glyphs, pool %d bytes" % (len(cn_metas), len(cn_pool)))
+    print("num64: %d glyphs, pool %d bytes" % (len(num_metas), len(num_pool)))
+
+    fonts = [
+        ("cn16 CJK+ASCII @16px", "Cn16", cn_metas, cn_pool, "XH_POOL_CN", "XH_GLYPHS_CN"),
+        ("num64 big digits @64px", "Num64", num_metas, num_pool, "XH_POOL_NUM", "XH_GLYPHS_NUM"),
+    ]
+    emit_header(OUT_PATH, fonts)
+
+    # print coverage check
+    missing = []
+    face.set_pixel_sizes(0, 16)
+    for ch in set(CN_CHARS):
+        g = render_glyph(face, ord(ch))
+        if g is None:
+            missing.append(ch)
+    if missing:
+        print("WARNING missing glyphs:", missing)
+
+
+if __name__ == "__main__":
+    main()

@@ -31,6 +31,7 @@
 #include <time.h>
 #include <vector>
 #include <Arduino_GFX_Library.h>  // ST7789 屏幕驱动
+#include "xiaoha_fonts.h"         // 迷你中文字库（tools/gen_fonts.py 生成）
 
 // ==================== 屏幕（ST7789 1.3寸 240x240 SPI） ====================
 // 用户接线：SCL=4  SDA(MOSI)=6  RES=3  DC=2  BLK=10，CS 悬空（模块内置接地）
@@ -41,6 +42,21 @@
 #define TFT_CS     GFX_NOT_DEFINED   // 未接 CS
 #define TFT_BL     10
 #define TFT_BL_ON  HIGH              // 背光高电平亮；若不亮改成 LOW 再烧一次
+
+// 卡片式 UI 配色（黑底）
+#define RGB565_HEX(r, g, b) ((uint16_t)(((r) & 0xF8) << 8 | ((g) & 0xFC) << 3 | ((b) >> 3)))
+#define C_TEXT     RGB565_HEX(0xF2,0xF4,0xF8)   // 主文字
+#define C_MUTED    RGB565_HEX(0x8A,0x93,0xA6)   // 次要文字
+#define C_GREEN    RGB565_HEX(0x34,0xD3,0x99)   // 正常/高电量
+#define C_CYAN     RGB565_HEX(0x38,0xBD,0xF8)   // 云端来源
+#define C_AMBER    RGB565_HEX(0xFB,0xBF,0x24)   // 警示
+#define C_RED      RGB565_HEX(0xF8,0x71,0x71)   // 低电量/错误
+#define C_CARD     RGB565_HEX(0x12,0x15,0x1B)   // 卡片底色
+#define C_CARDLN   RGB565_HEX(0x22,0x27,0x2F)   // 卡片描边
+#define C_LINE     RGB565_HEX(0x1D,0x21,0x29)   // 分隔线
+#define C_BADGE_GN RGB565_HEX(0x0E,0x2B,0x21)   // 绿徽章底
+#define C_BADGE_CN RGB565_HEX(0x0C,0x27,0x33)   // 青徽章底
+#define C_BADGE_GY RGB565_HEX(0x16,0x18,0x1D)   // 灰徽章底
 
 static Arduino_DataBus* g_bus = nullptr;
 static Arduino_GFX*     g_gfx = nullptr;
@@ -773,82 +789,124 @@ static String fmtAgeEn(double sec) {
     return String((int)(sec / 3600)) + "h ago";
 }
 
+static void fmtAgeShort(char* out, size_t n, double sec) {
+    if (isnan(sec)) { snprintf(out, n, "--"); return; }
+    if (sec < 90)         snprintf(out, n, "%d秒前", (int)sec);
+    else if (sec < 5400)  snprintf(out, n, "%d分前", (int)(sec / 60));
+    else if (sec < 86400) snprintf(out, n, "%d时前", (int)(sec / 3600));
+    else                  snprintf(out, n, "%d天前", (int)(sec / 86400));
+}
+
 static void drawScreen() {
     if (!g_gfx) return;
     resolve();                       // 保证拿到最新仲裁结果
     Arduino_GFX* g = g_gfx;
     g->fillScreen(RGB565_BLACK);
+    char buf[64];
 
-    // 标题 + 无线状态
-    g->setTextColor(RGB565_CYAN); g->setTextSize(1);
-    g->setCursor(6, 6); g->print("XiaohaMon");
-    g->setTextColor(RGB565_DARKGRAY); g->setCursor(120, 6);
-    if (g_wifiConnected) { g->print(WiFi.RSSI()); g->print("dBm"); }
-    else if (g_apActive) g->print("AP 192.168.4.1");
-    else g->print("no wifi");
+    // ===== 顶栏：标题 + 连接状态 =====
+    drawCn16(g, 14, 19, "小哈电量", C_MUTED);
+    if (g_wifiConnected) {
+        g->fillCircle(206, 15, 2, C_GREEN);
+        snprintf(buf, sizeof(buf), "%ddBm", (int)WiFi.RSSI());
+        drawCn16(g, 226 - widthCn16(buf), 19, buf, C_MUTED);
+    } else if (g_apActive) {
+        g->fillCircle(206, 15, 2, C_AMBER);
+        drawCn16(g, 226 - widthCn16("配网热点"), 19, "配网热点", C_AMBER);
+    } else {
+        g->fillCircle(206, 15, 2, C_RED);
+        drawCn16(g, 226 - widthCn16("无连接"), 19, "无连接", C_RED);
+    }
+    g->drawFastHLine(12, 27, 216, C_LINE);
 
-    // SOC 大字
-    char soc[8];
-    if (g_res.percent >= 0) snprintf(soc, sizeof(soc), "%d%%", g_res.percent);
-    else strcpy(soc, "--");
-    g->setTextSize(7);               // 42x56/字符
-    g->setTextColor(g_res.percent >= 80 ? RGB565_GREEN
-                   : (g_res.percent >= 20 ? RGB565_YELLOW : RGB565_RED));
-    g->setCursor((240 - (int)strlen(soc) * 42) / 2, 30);
-    g->print(soc);
+    // ===== SOC 大数字 + 圆角电量条 =====
+    if (g_res.percent >= 0) {
+        uint16_t socColor = g_res.percent >= 80 ? C_GREEN : (g_res.percent >= 20 ? C_TEXT : C_RED);
+        char socNum[8];
+        snprintf(socNum, sizeof(socNum), "%d", g_res.percent);
+        int16_t wNum = widthNum64(socNum);
+        int16_t x0 = 120 - (wNum + 4 + widthCn16("%")) / 2;
+        drawNum64(g, x0, 96, socNum, socColor);
+        drawCn16(g, x0 + wNum + 4, 96, "%", C_GREEN);
+        g->drawRoundRect(28, 108, 184, 12, 6, C_CARDLN);
+        if (g_res.percent > 0)
+            g->fillRoundRect(31, 111, (int)(178 * g_res.percent / 100.0), 6, 3,
+                             socColor == C_TEXT ? C_GREEN : socColor);
+    } else {
+        drawNum64Centered(g, 120, 96, "--", C_MUTED);
+        g->drawRoundRect(28, 108, 184, 12, 6, C_CARDLN);
+    }
 
-    // 来源 + 龄期
+    // ===== 来源徽章（药丸） =====
     bool cloud = g_res.sourceTag.indexOf("云端") >= 0;
-    bool ble = g_res.sourceTag.indexOf("广播") >= 0;
-    g->setTextSize(2);               // 12x16
-    g->setTextColor(cloud ? RGB565_CYAN : (ble ? RGB565_GREEN : RGB565_DARKGRAY));
-    g->setCursor(6, 100);
-    if (cloud) g->print("CLOUD");
-    else if (ble) g->print("BLE");
-    else g->print("--");
-    g->setTextColor(RGB565_DARKGRAY); g->setCursor(84, 100);
-    g->print(fmtAgeEn(g_res.ageSec));
+    bool ble   = g_res.sourceTag.indexOf("广播") >= 0;
+    bool stale = g_res.sourceTag.indexOf("旧") >= 0;
+    uint16_t badgeFg, badgeBg;
+    char ageTxt[24];
+    if (ble) {
+        fmtAgeShort(ageTxt, sizeof(ageTxt), g_res.ageSec);
+        snprintf(buf, sizeof(buf), "蓝牙 · %s", ageTxt);
+        badgeFg = C_GREEN; badgeBg = C_BADGE_GN;
+    } else if (cloud) {
+        fmtAgeShort(ageTxt, sizeof(ageTxt), g_res.ageSec);
+        snprintf(buf, sizeof(buf), "%s · %s", stale ? "云端旧" : "哈啰云端", ageTxt);
+        badgeFg = stale ? C_AMBER : C_CYAN;
+        badgeBg = stale ? C_BADGE_GY : C_BADGE_CN;
+    } else {
+        snprintf(buf, sizeof(buf), "等待数据");
+        badgeFg = C_MUTED; badgeBg = C_BADGE_GY;
+    }
+    int16_t bw = widthCn16(buf) + 20;
+    g->fillRoundRect(120 - bw / 2, 126, bw, 22, 11, badgeBg);
+    drawCn16Centered(g, 120, 142, buf, badgeFg);
 
-    // 电压 电流
-    char line[40];
-    g->setTextColor(RGB565_WHITE); g->setCursor(6, 125);
-    if (!isnan(g_res.voltageV)) {
-        snprintf(line, sizeof(line), "%.2fV %.2fA", g_res.voltageV, g_res.currentA);
-        g->print(line);
-    } else g->print("--");
-    // 功率 + 温度
-    g->setCursor(6, 147);
-    String row = "";
-    if (!isnan(g_res.powerW)) row += String(g_res.powerW, 1) + "W ";
-    for (int i = 0; i < g_res.tempCount; i++) row += String((int)g_res.temps[i]) + " ";
-    if (!isnan(g_res.mosTemp)) row += "M" + String((int)g_res.mosTemp);
-    g->print(row);
-
-    // 电量条
-    g->drawRect(20, 172, 200, 14, RGB565_WHITE);
-    if (g_res.percent >= 0)
-        g->fillRect(22, 174, (int)(196 * g_res.percent / 100.0), 10, RGB565_GREEN);
-
-    // 单体 / 容量
-    g->setTextSize(1); g->setTextColor(RGB565_DARKGRAY); g->setCursor(6, 196);
-    if (!isnan(g_res.cellMaxV)) {
-        snprintf(line, sizeof(line), "CELL %.3f/%.3fV d%d", g_res.cellMaxV, g_res.cellMinV, g_res.deltaMv);
-        g->print(line);
-    } else if (!isnan(g_res.remainAh)) {
-        snprintf(line, sizeof(line), "CAP %.1f/%.1fAh", g_res.remainAh, g_res.capacityAh);
-        g->print(line);
+    // ===== 三数据卡片：电压 / 电流 / 功率 =====
+    const char* cardLabels[3] = { "电压", "电流", "功率" };
+    char cardVals[3][16];
+    if (!isnan(g_res.voltageV)) snprintf(cardVals[0], 16, "%.2fV", g_res.voltageV); else strcpy(cardVals[0], "--");
+    if (!isnan(g_res.currentA)) snprintf(cardVals[1], 16, "%.2fA", g_res.currentA); else strcpy(cardVals[1], "--");
+    if (!isnan(g_res.powerW))   snprintf(cardVals[2], 16, "%.1fW", g_res.powerW);   else strcpy(cardVals[2], "--");
+    for (int i = 0; i < 3; i++) {
+        int16_t cx = 46 + i * 74;
+        g->fillRoundRect(cx - 34, 158, 68, 46, 10, C_CARD);
+        g->drawRoundRect(cx - 34, 158, 68, 46, 10, C_CARDLN);
+        drawCn16Centered(g, cx, 179, cardLabels[i], C_MUTED);
+        drawCn16Centered(g, cx, 199, cardVals[i], C_TEXT);
     }
 
-    // IP
-    g->setCursor(6, 210);
-    if (g_wifiConnected) g->print(WiFi.localIP().toString());
-    else g->print("--");
+    // ===== 底部两行：压差/温度、单体或容量/IP 或错误 =====
+    drawCn16(g, 14, 222, "压差", C_MUTED);
+    if (g_res.deltaMv >= 0) snprintf(buf, sizeof(buf), "%dmV", g_res.deltaMv);
+    else strcpy(buf, "--");
+    drawCn16(g, 50, 222, buf, C_TEXT);
+    if (g_res.tempCount > 0)      snprintf(buf, sizeof(buf), "温度 %d°C", (int)g_res.temps[0]);
+    else if (!isnan(g_res.mosTemp)) snprintf(buf, sizeof(buf), "温度 %d°C", (int)g_res.mosTemp);
+    else                          strcpy(buf, "温度 --");
+    drawCn16(g, 226 - widthCn16(buf), 222, buf, C_TEXT);
 
-    // 错误
+    char ipTxt[20];
+    if (g_wifiConnected) strncpy(ipTxt, WiFi.localIP().toString().c_str(), sizeof(ipTxt) - 1);
+    else if (g_apActive) strncpy(ipTxt, "192.168.4.1", sizeof(ipTxt) - 1);
+    else strcpy(ipTxt, "--");
+    ipTxt[sizeof(ipTxt) - 1] = '\0';
+
     if (g_res.lastError.length()) {
-        g->setTextColor(RGB565_RED); g->setCursor(6, 225);
-        g->print(g_res.lastError.substring(0, 38));
+        // 有错误时：整行显示错误（红），IP 退居右侧
+        int16_t ipW = widthCn16(ipTxt);
+        int16_t maxChars = (226 - ipW - 14 - 12) / 8;   // ASCII ≈8px/字符
+        String err = g_res.lastError.substring(0, maxChars > 0 ? maxChars : 1);
+        drawCn16(g, 14, 236, err.c_str(), C_RED);
+    } else if (!isnan(g_res.cellMaxV)) {
+        snprintf(buf, sizeof(buf), "单体 %.3f/%.3fV", g_res.cellMaxV, g_res.cellMinV);
+        drawCn16(g, 14, 236, buf, C_MUTED);
+    } else if (!isnan(g_res.remainAh) && !isnan(g_res.capacityAh)) {
+        snprintf(buf, sizeof(buf), "容量 %.1f/%.1fAh", g_res.remainAh, g_res.capacityAh);
+        drawCn16(g, 14, 236, buf, C_MUTED);
+    } else if (!isnan(g_res.capacityAh)) {
+        snprintf(buf, sizeof(buf), "容量 %.0fAh", g_res.capacityAh);
+        drawCn16(g, 14, 236, buf, C_MUTED);
     }
+    drawCn16(g, 226 - widthCn16(ipTxt), 236, ipTxt, C_MUTED);
 }
 
 // ==================== Wi-Fi / AP ====================
@@ -896,7 +954,7 @@ void setup() {
 
     // ST7789 屏幕初始化
     g_bus = new Arduino_ESP32SPI(TFT_DC, TFT_CS, TFT_SCLK, TFT_MOSI, GFX_NOT_DEFINED /*MISO*/);
-    g_gfx = new Arduino_ST7789(g_bus, TFT_RST, 0 /*rotation*/, false /*IPS*/, 240, 240);
+    g_gfx = new Arduino_ST7789(g_bus, TFT_RST, 0 /*rotation*/, true /*IPS 反色修复：黑底*/, 240, 240);
     if (g_gfx->begin(40000000L)) {
         pinMode(TFT_BL, OUTPUT);
         digitalWrite(TFT_BL, TFT_BL_ON);

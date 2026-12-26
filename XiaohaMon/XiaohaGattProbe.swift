@@ -65,10 +65,15 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
     private var writeProbeFinished = false
     /// 枚举中遇到的所有可订阅特征（写探测时全部订阅——响应可能不从写特征回来）
     private var notifyCandidates: [CBCharacteristic] = []
-    private var writeQueue: [Data] = []
+    private var writeQueue: [(data: Data, withoutResponse: Bool)] = []
     private var writeIdx = 0
-    /// 当前帧响应窗口内的 "CHR uuid | hex" → 次数
-    private var writeRespDedup: [String: Int] = [:]
+    /// 当前帧响应窗口内收到的包（来源特征 uuid + 原始数据 + 次数）
+    private var writeRespList: [(chr: String, data: Data, count: Int)] = []
+    /// 写后回读的寄存器特征（8902/03/04 这类纯 read 特征）
+    private var regChars: [CBCharacteristic] = []
+    private var regIdx = 0
+    /// true = didUpdateValueFor 的 read 结果属于"写探测后的寄存器回读"
+    private var regPhase = false
 
     // ---- 广播抓包状态 ----
     private var advSeconds: TimeInterval = 6
@@ -315,6 +320,14 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
         data.map { String(format: "%02X", $0) }.joined(separator: " ")
     }
 
+    /// 折叠显示：全部字节相同时压成 "5A×17"，让 25 帧的写探测报告一屏可读。
+    private func foldedHex(_ data: Data) -> String {
+        if let f = data.first, data.allSatisfy({ $0 == f }) {
+            return String(format: "%02X×%d", f, data.count)
+        }
+        return hex(data)
+    }
+
     // MARK: - 写探测（候选命令帧 → 收 notify 响应）
 
     /// 记录枚举过程中遇到的候选：可写特征选一（优先带 notify 的），
@@ -334,33 +347,54 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
                 notifyCandidates.append(ch)
             }
         }
+        // 纯 read 特征（无 notify）记入写后回读名单
+        if ch.properties.contains(.read),
+           !ch.properties.contains(.notify), !ch.properties.contains(.indicate) {
+            if !regChars.contains(where: { $0.uuid == ch.uuid }) {
+                regChars.append(ch)
+            }
+        }
     }
 
     /// 候选命令帧（按假设分组；校验统一为"字节和低 8 位"）。
-    private func buildCandidateFrames() -> [Data] {
-        var fs: [Data] = []
-        func add(_ bytes: UInt8...) { fs.append(Data(bytes)) }
-        // 0. 同步回应：电池连上后连发 17B 全 0x5A，先原样回敬试探
-        fs.append(Data(repeating: 0x5A, count: 17))
-        // 1. 裸单字节命令
-        add(0x01); add(0x03); add(0x10); add(0x11)
-        // 2. 5A 帧头 + len + cmd + sum8
-        add(0x5A, 0x01, 0x01, 0x5C)
-        add(0x5A, 0x01, 0x03, 0x5E)
-        add(0x5A, 0x02, 0x01, 0x01, 0x5E)
-        add(0x5A, 0x02, 0x03, 0x01, 0x60)
-        add(0x5A, 0x03, 0x01, 0x01, 0x00, 0x5F)
-        // 3. 双 5A 前导
-        add(0x5A, 0x5A, 0x01, 0x01, 0xB6)
-        // 4. 其他常见帧头
+    /// 实测：电池对任何写入都回 5A×17 同步帧（2026-12-26 两轮探测确认），
+    /// 因此这里按"定长帧 / cmd 扫描 / 无响应写"三个新假设组织候选。
+    private func buildCandidateFrames() -> [(data: Data, withoutResponse: Bool)] {
+        var fs: [(Data, Bool)] = []
+        func add(_ bytes: UInt8...) { fs.append((Data(bytes), false)) }
+
+        // 0. 同步回敬（基准：电池自发/应答都是它）
+        fs.append((Data(repeating: 0x5A, count: 17), false))
+        // 1. 固定 20B 帧假设：GATT read 特征都是 20B，固件可能按定长解析，短帧作废
+        var p1 = Data([0x5A, 0x01, 0x01, 0x5C])
+        p1.append(Data(repeating: 0x00, count: 16))
+        fs.append((p1, false))
+        var p2 = Data([0x5A, 0x01, 0x03, 0x5E])
+        p2.append(Data(repeating: 0x00, count: 16))
+        fs.append((p2, false))
+        fs.append((Data(repeating: 0x5A, count: 20), false))
+        // 2. cmd 扫描：5A 01 CMD sum8（CMD 覆盖常用读命令位）
+        for cmd in [UInt8(0x01), 0x02, 0x03, 0x04, 0x05, 0x10, 0x11, 0x20, 0x21, 0x30] {
+            let sum: UInt8 = 0x5A &+ 0x01 &+ cmd
+            fs.append((Data([0x5A, 0x01, cmd, sum]), false))
+        }
+        // 3. 无帧头变体
+        add(0x01, 0x01, 0x5C)
+        // 4. 中颖 SH 风格 17B（国内 BMS 常见帧头 A5 40）
+        add(0xA5, 0x40, 0x90, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x30)
+        // 5. 其他帧头（保留上一轮项）
         add(0xA5, 0x01, 0x01, 0xA7)
-        add(0xA5, 0x01, 0x03, 0xA9)
         add(0x55, 0x01, 0x01, 0x57)
         add(0xAA, 0x01, 0x01, 0xAC)
         add(0x68, 0x01, 0x01, 0x6A)
-        // 5. JBD（小牛系）风格长尾假设
+        // 6. JBD（小牛系）风格
         add(0xDD, 0xA5, 0x03, 0x00, 0xFF, 0xFC, 0x77)
         add(0xDD, 0xA5, 0x04, 0x00, 0xFF, 0xFB, 0x77)
+        // 7. ASCII 试探
+        fs.append((Data("GET\n".utf8), false))
+        // 8. 无响应写（Write Without Response）变体：部分固件只认这种写
+        fs.append((Data([0x5A, 0x01, 0x01, 0x5C]), true))
+        fs.append((Data(repeating: 0x5A, count: 17), true))
         return fs
     }
 
@@ -396,9 +430,11 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
             return
         }
         let f = writeQueue[writeIdx]
-        writeRespDedup.removeAll()
-        p.writeValue(f, for: ch, type: .withResponse)
-        line(String(format: "TX#%02d [%dB] %@", writeIdx + 1, f.count, hex(f)))
+        writeRespList.removeAll()
+        p.writeValue(f.data, for: ch, type: f.withoutResponse ? .withoutResponse : .withResponse)
+        line(String(format: "TX#%02d [%dB %@] %@", writeIdx + 1, f.data.count,
+                    f.withoutResponse ? "noRsp" : "rsp  ", foldedHex(f.data)))
+        armWatchdog(2)   // 保持 watchdog 链活跃（触发时自旋重装，只盯总时长）
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.collectWriteWindow()
         }
@@ -406,13 +442,37 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
 
     private func collectWriteWindow() {
         guard writeProbeActive else { return }
-        if writeRespDedup.isEmpty {
+        if writeRespList.isEmpty {
             line("      ↳ （500ms 无响应）")
         } else {
-            for (h, c) in writeRespDedup.sorted(by: { $0.key < $1.key }) {
-                line("      ↳ RX " + h + (c > 1 ? "（×\(c)）" : ""))
+            for r in writeRespList {
+                line("      ↳ RX CHR " + r.chr + " " + foldedHex(r.data) + (r.count > 1 ? "（×\(r.count)）" : ""))
             }
         }
+        // 写后回读寄存器特征：数据可能不走 notify，而是被填进 read 特征
+        regIdx = 0
+        readRegsNext()
+    }
+
+    /// 顺序回读全部纯 read 特征；只在出现非全零内容时打印（★ 标记）。
+    private func readRegsNext() {
+        guard let p = peripheral, writeProbeActive else {
+            advanceToNextFrame()
+            return
+        }
+        while regIdx < regChars.count {
+            let ch = regChars[regIdx]
+            guard ch.properties.contains(.read) else { regIdx += 1; continue }
+            regPhase = true
+            pendingReadUUID = ch.uuid
+            p.readValue(for: ch)
+            armWatchdog(3)
+            return
+        }
+        advanceToNextFrame()
+    }
+
+    private func advanceToNextFrame() {
         writeIdx += 1
         sendNextFrame()
     }
@@ -514,6 +574,7 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
         writeProbeChar = nil
         writeProbeFinished = false
         notifyCandidates = []
+        regChars = []
         processCurrentChar()
     }
 
@@ -540,8 +601,12 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
                 return
             }
             guard let v = characteristic.value else { return }
-            let key = "CHR " + characteristic.uuid.uuidString + " | " + hex(v)
-            writeRespDedup[key, default: 0] += 1
+            let chrStr = characteristic.uuid.uuidString
+            if let i = writeRespList.firstIndex(where: { $0.chr == chrStr && $0.data == v }) {
+                writeRespList[i].count += 1
+            } else {
+                writeRespList.append((chrStr, v, 1))
+            }
             return
         }
         // notify 收包（枚举订阅窗口）
@@ -563,6 +628,18 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
         if let want = pendingReadUUID, characteristic.uuid == want {
             pendingReadUUID = nil
             watchdog?.cancel()
+            if regPhase {
+                // 写探测的寄存器回读：只在非全零时打印（数据被写命令填进来了）
+                regPhase = false
+                if let error {
+                    line("      ↳ REG 读失败：\(error.localizedDescription)")
+                } else if let v = characteristic.value, v.contains(where: { $0 != 0 }) {
+                    line("      ↳ ★ REG " + characteristic.uuid.uuidString + " 非全零：" + foldedHex(v))
+                }
+                regIdx += 1
+                readRegsNext()
+                return
+            }
             if let error {
                 line("      ↳ 读失败：\(error.localizedDescription)")
             } else if let v = characteristic.value {

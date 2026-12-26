@@ -31,6 +31,19 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
 
     public static let shared = XiaohaGattProbe()
 
+    /// 写探测候选帧（struct 避免元组标签转换的编译兼容问题）
+    private struct ProbeFrame {
+        let data: Data
+        let withoutResponse: Bool
+    }
+
+    /// 写探测响应记录（来源特征 + 原始数据 + 次数）
+    private struct ProbeResp {
+        let chr: String
+        let data: Data
+        var count: Int
+    }
+
     private var central: CBCentralManager?
     private var peripheral: CBPeripheral?
     private var pendingDeviceID: String?
@@ -65,10 +78,10 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
     private var writeProbeFinished = false
     /// 枚举中遇到的所有可订阅特征（写探测时全部订阅——响应可能不从写特征回来）
     private var notifyCandidates: [CBCharacteristic] = []
-    private var writeQueue: [(data: Data, withoutResponse: Bool)] = []
+    private var writeQueue: [ProbeFrame] = []
     private var writeIdx = 0
     /// 当前帧响应窗口内收到的包（来源特征 uuid + 原始数据 + 次数）
-    private var writeRespList: [(chr: String, data: Data, count: Int)] = []
+    private var writeRespList: [ProbeResp] = []
     /// 写后回读的寄存器特征（8902/03/04 这类纯 read 特征）
     private var regChars: [CBCharacteristic] = []
     private var regIdx = 0
@@ -359,24 +372,24 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
     /// 候选命令帧（按假设分组；校验统一为"字节和低 8 位"）。
     /// 实测：电池对任何写入都回 5A×17 同步帧（2026-12-26 两轮探测确认），
     /// 因此这里按"定长帧 / cmd 扫描 / 无响应写"三个新假设组织候选。
-    private func buildCandidateFrames() -> [(data: Data, withoutResponse: Bool)] {
-        var fs: [(Data, Bool)] = []
-        func add(_ bytes: UInt8...) { fs.append((Data(bytes), false)) }
+    private func buildCandidateFrames() -> [ProbeFrame] {
+        var fs: [ProbeFrame] = []
+        func add(_ bytes: UInt8...) { fs.append(ProbeFrame(data: Data(bytes), withoutResponse: false)) }
 
         // 0. 同步回敬（基准：电池自发/应答都是它）
-        fs.append((Data(repeating: 0x5A, count: 17), false))
+        fs.append(ProbeFrame(data: Data(repeating: 0x5A, count: 17), withoutResponse: false))
         // 1. 固定 20B 帧假设：GATT read 特征都是 20B，固件可能按定长解析，短帧作废
         var p1 = Data([0x5A, 0x01, 0x01, 0x5C])
         p1.append(Data(repeating: 0x00, count: 16))
-        fs.append((p1, false))
+        fs.append(ProbeFrame(data: p1, withoutResponse: false))
         var p2 = Data([0x5A, 0x01, 0x03, 0x5E])
         p2.append(Data(repeating: 0x00, count: 16))
-        fs.append((p2, false))
-        fs.append((Data(repeating: 0x5A, count: 20), false))
+        fs.append(ProbeFrame(data: p2, withoutResponse: false))
+        fs.append(ProbeFrame(data: Data(repeating: 0x5A, count: 20), withoutResponse: false))
         // 2. cmd 扫描：5A 01 CMD sum8（CMD 覆盖常用读命令位）
         for cmd in [UInt8(0x01), 0x02, 0x03, 0x04, 0x05, 0x10, 0x11, 0x20, 0x21, 0x30] {
             let sum: UInt8 = 0x5A &+ 0x01 &+ cmd
-            fs.append((Data([0x5A, 0x01, cmd, sum]), false))
+            fs.append(ProbeFrame(data: Data([0x5A, 0x01, cmd, sum]), withoutResponse: false))
         }
         // 3. 无帧头变体
         add(0x01, 0x01, 0x5C)
@@ -391,10 +404,10 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
         add(0xDD, 0xA5, 0x03, 0x00, 0xFF, 0xFC, 0x77)
         add(0xDD, 0xA5, 0x04, 0x00, 0xFF, 0xFB, 0x77)
         // 7. ASCII 试探
-        fs.append((Data("GET\n".utf8), false))
+        fs.append(ProbeFrame(data: Data("GET\n".utf8), withoutResponse: false))
         // 8. 无响应写（Write Without Response）变体：部分固件只认这种写
-        fs.append((Data([0x5A, 0x01, 0x01, 0x5C]), true))
-        fs.append((Data(repeating: 0x5A, count: 17), true))
+        fs.append(ProbeFrame(data: Data([0x5A, 0x01, 0x01, 0x5C]), withoutResponse: true))
+        fs.append(ProbeFrame(data: Data(repeating: 0x5A, count: 17), withoutResponse: true))
         return fs
     }
 
@@ -605,7 +618,7 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
             if let i = writeRespList.firstIndex(where: { $0.chr == chrStr && $0.data == v }) {
                 writeRespList[i].count += 1
             } else {
-                writeRespList.append((chrStr, v, 1))
+                writeRespList.append(ProbeResp(chr: chrStr, data: v, count: 1))
             }
             return
         }
@@ -616,12 +629,7 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
                 return
             }
             guard let v = characteristic.value else { return }
-            if writeProbeActive {
-                let h = hex(v)
-                writeRespDedup[h, default: 0] += 1
-            } else {
-                notifyCollected.append((data: v, ms: -startedAt.timeIntervalSinceNow * 1000))
-            }
+            notifyCollected.append((data: v, ms: -startedAt.timeIntervalSinceNow * 1000))
             return
         }
         // read 结果

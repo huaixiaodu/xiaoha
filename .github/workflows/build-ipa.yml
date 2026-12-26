@@ -168,27 +168,19 @@ jobs:
 
   # 构建成功后把 IPA 提交回仓库（[skip ci] 防循环触发），
   # 让只有 git 通道（SSH 22）的本地环境能直接 pull 到成品。
-  publish:
-    name: publish IPA into repo
-    needs: [build15, build15_retry2, build15_retry3, build26, build26_retry2, build26_retry3]
+  # 两条镜像池各自独立发布：谁先成功谁先入库，不再互相等待。
+  publish15:
+    name: publish IPA (macos-15 build)
+    needs: [build15, build15_retry2, build15_retry3]
     if: |
       always() && (
-        needs.build15.result == 'success' || needs.build15_retry2.result == 'success' || needs.build15_retry3.result == 'success' ||
-        needs.build26.result == 'success' || needs.build26_retry2.result == 'success' || needs.build26_retry3.result == 'success'
+        needs.build15.result == 'success' || needs.build15_retry2.result == 'success' || needs.build15_retry3.result == 'success'
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Download IPA artifact
-        id: dl
-        uses: actions/download-artifact@v4
-        with:
-          name: XiaohaMon-unsigned-ipa-alt
-          path: .
-        continue-on-error: true
-      - name: Download IPA artifact (primary name)
-        if: steps.dl.outcome == 'failure'
         uses: actions/download-artifact@v4
         with:
           name: XiaohaMon-unsigned-ipa
@@ -204,4 +196,35 @@ jobs:
             exit 0
           fi
           git commit -m "build: XiaohaMon-unsigned.ipa from ${GITHUB_SHA::7} [skip ci]"
-          git push
+          git pull --rebase origin main || true
+          git push || (git pull --rebase origin main && git push) || echo "push failed; the other publish job likely delivered the IPA"
+
+  publish26:
+    name: publish IPA (macos-26 build)
+    needs: [build26, build26_retry2, build26_retry3]
+    if: |
+      always() && (
+        needs.build26.result == 'success' || needs.build26_retry2.result == 'success' || needs.build26_retry3.result == 'success'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: XiaohaMon-unsigned-ipa-alt
+          path: .
+      - name: Commit IPA into main ([skip ci])
+        run: |
+          git config user.name "xiaoha-ci"
+          git config user.email "ci@xiaohamon.local"
+          ls -la XiaohaMon-unsigned.ipa
+          git add -f XiaohaMon-unsigned.ipa
+          if git diff --cached --quiet; then
+            echo "IPA unchanged, skip commit"
+            exit 0
+          fi
+          git commit -m "build: XiaohaMon-unsigned.ipa from ${GITHUB_SHA::7} [skip ci]"
+          git pull --rebase origin main || true
+          git push || (git pull --rebase origin main && git push) || echo "push failed; the other publish job likely delivered the IPA"

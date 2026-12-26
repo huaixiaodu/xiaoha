@@ -61,9 +61,13 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
     // ---- 写探测状态 ----
     private var writeProbeChar: CBCharacteristic?
     private var writeProbeActive = false
+    /// 写探测是否已执行过（防止重复进入；枚举完成的判断用它）
+    private var writeProbeFinished = false
+    /// 枚举中遇到的所有可订阅特征（写探测时全部订阅——响应可能不从写特征回来）
+    private var notifyCandidates: [CBCharacteristic] = []
     private var writeQueue: [Data] = []
     private var writeIdx = 0
-    /// 当前帧响应窗口内的 hex → 次数
+    /// 当前帧响应窗口内的 "CHR uuid | hex" → 次数
     private var writeRespDedup: [String: Int] = [:]
 
     // ---- 广播抓包状态 ----
@@ -220,7 +224,7 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
         }
         guard svcIdx < services.count else {
             // 枚举结束 → 进入写探测（若发现可写特征），否则完成
-            if let w = writeProbeChar, !writeProbeDone() {
+            if let w = writeProbeChar, !writeProbeFinished {
                 startWriteProbe(w)
             } else {
                 line("")
@@ -257,9 +261,6 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
         }
         advanceChar()
     }
-
-    private var writeProbeMarked = false
-    private func writeProbeDone() -> Bool { writeProbeMarked }
 
     private func startNotifyWindow(_ ch: CBCharacteristic) {
         guard let p = peripheral else { return finish(ok: false) }
@@ -316,17 +317,22 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
 
     // MARK: - 写探测（候选命令帧 → 收 notify 响应）
 
-    /// 记录枚举过程中遇到的"可写"特征（优先选带 notify 的，即命令回包通道）。
+    /// 记录枚举过程中遇到的候选：可写特征选一（优先带 notify 的），
+    /// 全部 notify/indicate 特征都收进监听名单（写探测时统一订阅）。
     private func markWriteCandidate(_ ch: CBCharacteristic) {
-        guard !writeProbeMarked else { return }
         let writable = ch.properties.contains(.write) || ch.properties.contains(.writeWithoutResponse)
-        guard writable else { return }
-        if writeProbeChar == nil {
-            writeProbeChar = ch
-            writeProbeMarked = true
-        } else if ch.properties.contains(.notify), !(writeProbeChar?.properties.contains(.notify) ?? false) {
-            // 后面出现了带 notify 的可写特征 → 更优先
-            writeProbeChar = ch
+        if writable {
+            if writeProbeChar == nil {
+                writeProbeChar = ch
+            } else if ch.properties.contains(.notify), !(writeProbeChar?.properties.contains(.notify) ?? false) {
+                // 后面出现了带 notify 的可写特征 → 更优先
+                writeProbeChar = ch
+            }
+        }
+        if ch.properties.contains(.notify) || ch.properties.contains(.indicate) {
+            if !notifyCandidates.contains(where: { $0.uuid == ch.uuid }) {
+                notifyCandidates.append(ch)
+            }
         }
     }
 
@@ -363,10 +369,14 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
         writeQueue = buildCandidateFrames()
         writeIdx = 0
         writeProbeActive = true
-        notifyChar = ch        // 复用 notify 收包通道（响应走 didUpdateValueFor）
+        notifyChar = ch        // 兼容既有收包路径
         p.setNotifyValue(true, for: ch)
+        // 其余 notify 特征全部订阅：协议可能是"写 8901 → 8905 回包"
+        for c in notifyCandidates where c != ch {
+            p.setNotifyValue(true, for: c)
+        }
         line("")
-        line("── 写入探测（CHR \(ch.uuid.uuidString)，候选 \(writeQueue.count) 帧）──")
+        line("── 写入探测（CHR \(ch.uuid.uuidString)，候选 \(writeQueue.count) 帧，监听 \(notifyCandidates.count) 个通知通道）──")
         armWatchdog(10)   // 写探测逐帧定时推进；此 watchdog 周期自旋只盯总时长
         sendNextFrame()
     }
@@ -375,10 +385,13 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
         guard let p = peripheral, let ch = writeProbeChar else { return }
         guard writeIdx < writeQueue.count, writeProbeActive else {
             p.setNotifyValue(false, for: ch)
+            for c in notifyCandidates where c != ch {
+                p.setNotifyValue(false, for: c)
+            }
             line("── 写探测结束 ──")
             line("")
             line("── 探测完成 ──")
-            writeProbeMarked = true
+            writeProbeFinished = true
             finish(ok: true)
             return
         }
@@ -499,7 +512,8 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
         subPhase = 0
         discoveredServices.removeAll()
         writeProbeChar = nil
-        writeProbeMarked = false
+        writeProbeFinished = false
+        notifyCandidates = []
         processCurrentChar()
     }
 
@@ -507,11 +521,9 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
         guard peripheral == self.peripheral,
               svcIdx < services.count, service == services[svcIdx] else { return }
         if let error { line("特征发现错误：\(error.localizedDescription)") }
-        // 记录可写特征候选（枚举完统一探测）
+        // 收集候选：可写特征 + 全部可订阅特征（写探测统一用）
         if let chs = service.characteristics {
-            for ch in chs where ch.properties.contains(.write) || ch.properties.contains(.writeWithoutResponse) {
-                markWriteCandidate(ch)
-            }
+            for ch in chs { markWriteCandidate(ch) }
         }
         watchdog?.cancel()   // 回调到了，取消单步超时继续流程
         processCurrentChar()
@@ -519,7 +531,20 @@ public final class XiaohaGattProbe: NSObject, CBCentralManagerDelegate, CBPeriph
 
     public func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard peripheral == self.peripheral else { return }
-        // notify 收包（订阅窗口 / 写探测响应共用）
+        // 写探测响应：任意被监听的 notify 特征都可能回包
+        if writeProbeActive,
+           characteristic == notifyChar
+              || notifyCandidates.contains(where: { $0.uuid == characteristic.uuid }) {
+            if let error {
+                line("      ↳ notify 错误：\(error.localizedDescription)")
+                return
+            }
+            guard let v = characteristic.value else { return }
+            let key = "CHR " + characteristic.uuid.uuidString + " | " + hex(v)
+            writeRespDedup[key, default: 0] += 1
+            return
+        }
+        // notify 收包（枚举订阅窗口）
         if let nc = notifyChar, characteristic == nc {
             if let error {
                 line("      ↳ notify 错误：\(error.localizedDescription)")

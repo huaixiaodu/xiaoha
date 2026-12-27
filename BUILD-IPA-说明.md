@@ -18,8 +18,9 @@
 
 ## MFi 配件身份（真车本机 CarPlay 必需）
 从官方 v1.0.10 ipa 提取 certificate.p7b / leaf.cer / private.x963 → base64：
-- Actions：仓库 Settings → Secrets → 新建 MFI_CERT_P7B_B64 / MFI_LEAF_CER_B64 / MFI_PRIVATE_X963_B64 后重跑；
-  （carwithin 分支的 workflow 未含注入步骤，若需要可再加；或直接用 Codemagic 路径。）
+- Actions：仓库 Settings → Secrets and variables → Actions → New repository secret，
+  建 MFI_CERT_P7B_B64 / MFI_LEAF_CER_B64 / MFI_PRIVATE_X963_B64（值为文件 base64），
+  两个 job 的 "Stage MFi identity" 步骤会自动解码写入 App/BundledIdentity/，配好后重新构建即可。
 - Codemagic：Environment variables 建变量组 mfi_identity（三变量，secure）→ workflow 构建设置勾选 → 重新构建，yaml 自动注入。
 
 ## 本分支内容

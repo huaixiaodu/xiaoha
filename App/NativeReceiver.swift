@@ -521,6 +521,7 @@ final class NativeReceiver {
             }
             if let target = configuration.ninebotAddress {
                 let run = self.generation
+                let portConflict = self.onNinebotPortConflict
                 self.ninebot.start(localAddress: configuration.address, targetAddress: target, mode: configuration.ninebotMode,
                     onState: { [weak self] in self?.onNinebotState?($0) },
                     onLog: { [weak self] in self?.log($0) },

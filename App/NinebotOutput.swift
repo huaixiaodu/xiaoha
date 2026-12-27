@@ -254,7 +254,8 @@ final class NinebotOutput {
         private var conflictPorts: [Int] = []
         private var lastConflictMessage: String?
 
-        private func setAntiPreempt(_ enabled: Bool) { antiPreempt = enabled }
+        // 外层 NinebotOutput wrapper 需调用，不能 private（Swift private 不开放给外层类型）。
+        func setAntiPreempt(_ enabled: Bool) { antiPreempt = enabled }
 
         private var idleRepeatInterval: TimeInterval { antiPreempt ? 0.2 : 0.5 }
 
@@ -283,7 +284,8 @@ final class NinebotOutput {
         /// Ported from NinebotDash retryExclusivePortRebind: after the official app
         /// releases 5012/5013, rebuild both sockets on the fixed ports and hot-swap
         /// them without tearing the session down (runs on the serial session queue).
-        private func retryExclusivePortRebind() {
+        // 外层 reclaimPorts() 转发目标，不能 private。
+        func retryExclusivePortRebind() {
             guard !cancelled, let local = boundAddress else { return }
             let videoPort = NinebotH264Packetizer.videoPort
             let controlPort = NinebotH264Packetizer.controlPort

@@ -14,10 +14,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 双镜像池并行抢机器，任一 attempt 成功即产出 artifact CarWithin-unsigned-ipa(-alt)
-  build15:
-    name: attempt-1 (macos-15)
-    runs-on: macos-15
+  # 官方 CI (swift-checks.yml) 在 macos-26 上验证源码，Xcode 26 是官方开发环境，
+  # 因此 macos-26 为主力 attempt-1；macos-15 (Xcode 16.x) 作为兼容性备胎 attempt-2。
+  build26:
+    name: attempt-1 (macos-26)
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -30,9 +31,9 @@ jobs:
           path: CarWithin-unsigned.ipa
           if-no-files-found: error
 
-  build26:
-    name: attempt-2 (macos-26)
-    runs-on: macos-26
+  build15:
+    name: attempt-2 (macos-15)
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

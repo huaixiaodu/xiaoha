@@ -1,0 +1,46 @@
+name: Build unsigned IPA (CarWithin)
+
+on:
+  push:
+    branches: [carwithin]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 多个 push 连发时只保留最新的 run
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 双镜像池并行抢机器，任一 attempt 成功即产出 artifact CarWithin-unsigned-ipa(-alt)
+  build15:
+    name: attempt-1 (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build & package
+        run: bash Tools/ci_build_carwithin.sh
+      - name: Upload artifact (unsigned IPA)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-unsigned-ipa
+          path: CarWithin-unsigned.ipa
+          if-no-files-found: error
+
+  build26:
+    name: attempt-2 (macos-26)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build & package
+        run: bash Tools/ci_build_carwithin.sh
+      - name: Upload artifact (unsigned IPA)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-unsigned-ipa-alt
+          path: CarWithin-unsigned.ipa
+          if-no-files-found: error

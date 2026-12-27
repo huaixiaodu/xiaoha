@@ -1,0 +1,31 @@
+# Codemagic 构建配置 — CarWithin 未签名 IPA（NinebotDash 三功能移植版）
+# generate_project.py 现场生成工程 → xcodebuild 未签名 → 打包 IPA
+# 真车本机 CarPlay 需 MFi 配件身份：在 Codemagic 环境变量组里配
+# MFI_CERT_P7B_B64 / MFI_LEAF_CER_B64 / MFI_PRIVATE_X963_B64（secure，base64），
+# 并把该变量组勾给本 workflow；不配置则构建照常，仅真车联调不可用。
+workflows:
+  carwithin-unsigned-ipa:
+    name: Build unsigned IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      groups: []
+    scripts:
+      - name: 可选注入 MFi 配件身份
+        script: |
+          if [ -n "$MFI_CERT_P7B_B64" ] && [ -n "$MFI_LEAF_CER_B64" ] && [ -n "$MFI_PRIVATE_X963_B64" ]; then
+            mkdir -p App/BundledIdentity
+            echo "$MFI_CERT_P7B_B64" | base64 --decode > App/BundledIdentity/certificate.p7b
+            echo "$MFI_LEAF_CER_B64" | base64 --decode > App/BundledIdentity/leaf.cer
+            echo "$MFI_PRIVATE_X963_B64" | base64 --decode > App/BundledIdentity/private.x963
+            echo "已注入 MFi 配件身份。"
+          else
+            echo "未检测到 MFi 身份变量，构建不含配件身份（界面、配对与模拟测试可用）。"
+          fi
+      - name: Build & package unsigned IPA (Tools/ci_build_carwithin.sh)
+        script: |
+          cd $CM_BUILD_DIR
+          bash Tools/ci_build_carwithin.sh
+    artifacts:
+      - CarWithin-unsigned.ipa
+      - build.log

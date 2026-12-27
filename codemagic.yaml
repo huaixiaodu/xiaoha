@@ -9,7 +9,9 @@ workflows:
     max_build_duration: 60
     instance_type: mac_mini_m2
     environment:
-      groups: []
+      # MFi 配件身份三变量（secure）经 API 写入本组，构建脚本自动解码注入 App/BundledIdentity/
+      groups:
+        - mfi_identity
     scripts:
       - name: 可选注入 MFi 配件身份
         script: |

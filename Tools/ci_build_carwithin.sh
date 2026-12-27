@@ -3,17 +3,20 @@
 # 与官方 SOURCE-BUILD.md 同配方：generate_project.py → xcodebuild 未签名 → 打包 IPA
 set -euo pipefail
 
-echo "=== 环境诊断 ==="
-sw_vers || true
-xcodebuild -version || true
-swift --version 2>&1 | head -2 || true
-echo "==================="
-
 # SOURCE-BUILD.md：公开 unsigned 构建必须固定 Bundle ID
 export TDS_BUNDLE_IDENTIFIER="${TDS_BUNDLE_IDENTIFIER:-com.hanlinzhou.SameDeviceCarPlayPoC}"
 
-python3 Tools/generate_project.py
-xcodebuild -list -project TDSCarKit.xcodeproj || true
+echo "=== 环境诊断 ==="
+{
+  sw_vers || true
+  xcodebuild -version || true
+  swift --version 2>&1 | head -2 || true
+  echo "--- generate_project.py ---"
+  python3 Tools/generate_project.py
+  echo "--- xcodebuild -list ---"
+  xcodebuild -list -project TDSCarKit.xcodeproj 2>&1 || true
+  echo "--- TDS_BUNDLE_IDENTIFIER=$TDS_BUNDLE_IDENTIFIER ---"
+} 2>&1 | tee ci-diagnostics.txt
 
 set -o pipefail
 xcodebuild \

@@ -39,6 +39,15 @@ jobs:
           fi
       - name: Build & package
         run: bash Tools/ci_build_carwithin.sh
+      - name: Upload diagnostics (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-diagnostics-26
+          path: |
+            build.log
+            ci-diagnostics.txt
+          if-no-files-found: warn
       - name: Upload artifact (unsigned IPA)
         uses: actions/upload-artifact@v4
         with:
@@ -69,6 +78,15 @@ jobs:
           fi
       - name: Build & package
         run: bash Tools/ci_build_carwithin.sh
+      - name: Upload diagnostics (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-diagnostics-15
+          path: |
+            build.log
+            ci-diagnostics.txt
+          if-no-files-found: warn
       - name: Upload artifact (unsigned IPA)
         uses: actions/upload-artifact@v4
         with:

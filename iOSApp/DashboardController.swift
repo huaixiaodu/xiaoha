@@ -167,10 +167,6 @@ private final class RenderPipeline {
         self.bleTransport = bleTransport
         self.navEngine = navEngine
         self.tileProcessor = tileProcessor
-        if let ssid = UserDefaults.standard.string(forKey: "nd_carplay_ssid"), !ssid.isEmpty,
-           let saved = Self.loadCarPlayWiFiPassword(for: ssid) {
-            carPlayWiFiPassword = saved
-        }
     }
 
     func evictHotThemeSprites(installId: String) {
@@ -2636,6 +2632,11 @@ final class DashboardController: ObservableObject {
         }
         pipeline.startTimer(fps: effectiveRenderFps)
         syncBackgroundPowerState()
+        // 启动时回填上次用过的 CarPlay 热点 SSID 密码（Keychain 不可用时读 UserDefaults 兜底）。
+        if let ssid = d.string(forKey: "nd_carplay_ssid"), !ssid.isEmpty,
+           let saved = Self.loadCarPlayWiFiPassword(for: ssid) {
+            carPlayWiFiPassword = saved
+        }
     }
 
     var httpPreviewURLString: String {
@@ -2757,7 +2758,8 @@ final class DashboardController: ObservableObject {
 
     /// 先查 Keychain；TrollStore 签名访问不到 Keychain 时退回 UserDefaults（Base64）。
     private static func loadCarPlayWiFiPassword(for ssid: String) -> String? {
-        if let saved = try? WiFiCredentials.password(for: ssid), let saved, !saved.isEmpty { return saved }
+        // `try?` 已把 String? 拍平为 String?（Swift 5 起），这里只解包一次。
+        if let saved = try? WiFiCredentials.password(for: ssid), !saved.isEmpty { return saved }
         let stored = UserDefaults.standard.dictionary(forKey: carPlayWiFiFallbackKey) as? [String: String]
         if let encoded = stored?[ssid], let data = Data(base64Encoded: encoded),
            let password = String(data: data, encoding: .utf8), !password.isEmpty { return password }

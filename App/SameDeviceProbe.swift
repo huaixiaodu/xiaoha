@@ -102,7 +102,10 @@ final class SameDeviceProbe {
         receivedVideo = true
     }
     private func requestSession(_ configuration: ReceiverConfiguration, includeWiFi: Bool = true) throws {
-        let wifi = includeWiFi
+        // 免配置仪表流程（九号等）中 SSID 可为空：仪表自身就是热点，不需要 Wi-Fi 组。
+        // 空名称会触发 AccessoryMessages.WiFi 的 malformed 校验，直接终止会话；
+        // 省略 Wi-Fi 组与 CarLink 握手路径（includeWiFi: false）语义一致。
+        let wifi = includeWiFi && !configuration.ssid.isEmpty
             ? try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
             : nil
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,

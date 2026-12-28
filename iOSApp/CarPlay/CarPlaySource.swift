@@ -382,19 +382,22 @@ final class CarPlaySource {
     }
 
     private func emit(_ image: CVPixelBuffer) {
-        decodedFrames += 1
-        if !reportedFirstFrame {
-            reportedFirstFrame = true
-            keyframeAttempts = 0
-            log("CarPlay 首帧已解码（\(CVPixelBufferGetWidth(image))×\(CVPixelBufferGetHeight(image))）")
-            status("CarPlay 画面已就绪")
-            let run = generation
+        // VideoToolbox 在内部线程回调，这里只做线程安全的交付；
+        // 其余状态（首帧日志/状态/探测）切回 CarPlay 队列，避免与 handleVideo 竞争。
+        onFrame?(image)
+        queue.async { [weak self] in
+            guard let self, !self.reportedFirstFrame else { return }
+            self.reportedFirstFrame = true
+            self.decodedFrames += 1
+            self.keyframeAttempts = 0
+            self.log("CarPlay 首帧已解码（\(CVPixelBufferGetWidth(image))×\(CVPixelBufferGetHeight(image))）")
+            self.status("CarPlay 画面已就绪")
+            let run = self.generation
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == run else { return }
                 self.probe.didReceiveVideo()
             }
         }
-        onFrame?(image)
     }
 
     private func requestKeyframeIfNeeded(reason: String) {

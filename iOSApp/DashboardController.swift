@@ -109,6 +109,7 @@ private final class RenderPipeline {
     private var carPlayLatestFrame: CVPixelBuffer?
     private var carPlayFrameSeq: UInt64 = 0
     private var carPlayLastSubmittedSeq: UInt64 = 0
+    private var carPlayLastSubmitAt: Double = -.infinity
     private var carPlayLastFrameAt: Double = -.infinity
 
     /// 由 CarPlay 解码队列回调：保存最新一帧，等待渲染循环取走（最新帧覆盖旧帧）。
@@ -128,6 +129,7 @@ private final class RenderPipeline {
                 carPlayHasFrame = false
                 carPlayLatestFrame = nil
                 carPlayLastSubmittedSeq = carPlayFrameSeq
+                carPlayLastSubmitAt = -.infinity
             }
         }
         if !enabled {
@@ -754,10 +756,14 @@ private final class RenderPipeline {
         lastSnapshot = snap
 
         // CarPlay 输入源：有解码帧时替换自绘主题，直接把解码帧交给推流器与本地预览。
+        // 静止画面没有新帧时每 0.5 秒重发最近一帧，等价于自绘模式的空闲保活。
         let (carPlayOn, carPlayNewFrame): (Bool, CVPixelBuffer?) = carPlayLock.withLock {
             guard carPlayEnabled, carPlayHasFrame else { return (carPlayEnabled, nil) }
-            guard carPlayFrameSeq != carPlayLastSubmittedSeq else { return (true, nil) }
+            guard carPlayFrameSeq != carPlayLastSubmittedSeq || now - carPlayLastSubmitAt >= 0.5 else {
+                return (true, nil)
+            }
             carPlayLastSubmittedSeq = carPlayFrameSeq
+            carPlayLastSubmitAt = now
             return (true, carPlayLatestFrame)
         }
         let needHTTPJPEG = hasHTTPStream && (now - lastHTTPPreviewEncodeUptime) >= 0.065

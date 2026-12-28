@@ -2818,8 +2818,6 @@ final class DashboardController: ObservableObject {
         if !ssid.isEmpty, !password.isEmpty { Self.saveCarPlayWiFiPassword(password, for: ssid) }
         config.ssid = ssid
         config.password = password
-        // 九号仪表固件在画面顶部覆盖自己的顶栏（5 寸为 848×44），CarPlay 显示区从顶栏下方开始。
-        if dashboardModel.brand == .ninebot { config.viewArea = DisplayViewArea(top: 44) }
         if #unavailable(iOS 17.0) { config.usesLocalIOS16Compatibility = true }
         let source = CarPlaySource(config: config, identity: identity)
         // 首轮带 Wi-Fi 组（填了 SSID 时）；自动重试轮按 iOS 16 分支做法改为省略 Wi-Fi 组。
@@ -2852,8 +2850,6 @@ final class DashboardController: ObservableObject {
             ? "CarPlay 画面区域：全幅 \(canvas.width)×\(canvas.height)"
             : "CarPlay 画面区域：\(drawn.width)×\(drawn.height) @ (\(drawn.x),\(drawn.y))，让出仪表顶栏 \(config.viewArea.top) px（仅影响 CarPlay 画面，NinebotDash 自身画面不裁）",
             category: "CARPLAY")
-        let area = config.viewArea.rect(width: canvas.width, height: canvas.height)
-        appendLog("CarPlay 显示区域：x=\(area.x) y=\(area.y) \(area.width)×\(area.height)（画布 \(canvas.width)×\(canvas.height)）", category: "CARPLAY")
     }
 
     func stopCarPlaySource() {

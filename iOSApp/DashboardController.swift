@@ -2742,6 +2742,12 @@ final class DashboardController: ObservableObject {
     @Published private(set) var carPlayStatus: String = "CarPlay 未启动"
     private var carPlaySource: CarPlaySource?
     private var carPlayControlRetries = 0
+    /// CarPlay 0x4301 的 Wi-Fi 参数组（可选）：填了就把当前热点 SSID/密码放进 group 1；
+    /// 留空则省略 Wi-Fi 组（同机 CarPlay 手机已在该热点上，原理上可不带）。
+    @Published var carPlayWiFiSSID: String = UserDefaults.standard.string(forKey: "nd_carplay_ssid") ?? "" {
+        didSet { UserDefaults.standard.set(carPlayWiFiSSID, forKey: "nd_carplay_ssid") }
+    }
+    @Published var carPlayWiFiPassword: String = ""
 
     func toggleCarPlaySource() {
         if isCarPlaySourceActive {
@@ -2780,8 +2786,19 @@ final class DashboardController: ObservableObject {
         config.maxFPS = CarPlayInfo.sanitizedFPS(dashboardModel.maxFps)
         config.videoCodec = .h264
         config.audioEnabled = false
+        let ssid = carPlayWiFiSSID.trimmingCharacters(in: .whitespacesAndNewlines)
+        var password = carPlayWiFiPassword
+        if !ssid.isEmpty, password.isEmpty, let saved = try? WiFiCredentials.password(for: ssid) {
+            password = saved
+            carPlayWiFiPassword = saved
+        }
+        if !ssid.isEmpty, !password.isEmpty { try? WiFiCredentials.save(password, for: ssid) }
+        config.ssid = ssid
+        config.password = password
         if #unavailable(iOS 17.0) { config.usesLocalIOS16Compatibility = true }
         let source = CarPlaySource(config: config, identity: identity)
+        // 首轮带 Wi-Fi 组（填了 SSID 时）；自动重试轮按 iOS 16 分支做法改为省略 Wi-Fi 组。
+        source.includesWiFiGroup = (carPlayControlRetries == 0)
         let pipeline = self.pipeline
         source.onLog = { [weak self] message in
             DispatchQueue.main.async { self?.appendLog(message, category: "CARPLAY") }
@@ -2802,6 +2819,9 @@ final class DashboardController: ObservableObject {
         pipeline.startTimer(fps: max(effectiveRenderFps, 30))
         source.start()
         appendLog("CarPlay 输入源启动：本机 \(address)，画布 \(canvas.width)×\(canvas.height) @ \(config.maxFPS) FPS", category: "CARPLAY")
+        appendLog(ssid.isEmpty
+            ? "CarPlay 0x4301 Wi-Fi 参数组：省略（未填 SSID）"
+            : "CarPlay 0x4301 Wi-Fi 参数组：使用 SSID「\(ssid)」（密码 \(password.count) 位）", category: "CARPLAY")
     }
 
     func stopCarPlaySource() {
@@ -2836,7 +2856,7 @@ final class DashboardController: ObservableObject {
             let cleared = AirPlayCredentials.resetIdentity()
             appendLog("第二轮控制连接重试同时更换 AirPlay pi/pk：\(cleared ? "成功" : "失败")", category: "CARPLAY")
         }
-        appendLog("\(message)，自动重试第 \(carPlayControlRetries)/2 次：更换配件标识为 \(rotated)", category: "CARPLAY")
+        appendLog("\(message)，自动重试第 \(carPlayControlRetries)/2 次：更换配件标识为 \(rotated)，省略 0x4301 Wi-Fi 参数组", category: "CARPLAY")
         stopCarPlaySourceInternal(logging: false)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             guard let self, !self.isCarPlaySourceActive else { return }

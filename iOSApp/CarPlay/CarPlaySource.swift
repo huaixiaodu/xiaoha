@@ -39,6 +39,8 @@ final class CarPlaySource {
     var onFrame: ((CVPixelBuffer) -> Void)?
     /// 8 秒内没有控制连接时回调（主线程）；由 DashboardController 换配件标识重试。
     var onControlWaitTimedOut: ((String) -> Void)?
+    /// 0x4301 是否带 Wi-Fi 参数组（config.ssid 非空且本标志为真时才带）。
+    var includesWiFiGroup = true
 
     init(config: CarPlaySourceConfig, identity: AccessoryIdentity) {
         self.config = config
@@ -172,6 +174,7 @@ final class CarPlaySource {
                         }
                         let beginAccessory = { [weak self] in
                             guard let self, self.generation == generation else { return }
+                            self.probe.firstSendIncludesWiFi = self.includesWiFiGroup && !live.ssid.isEmpty
                             self.probe.start(configuration: live, identity: self.identity)
                             if self.airPlayServiceRegistered { self.probe.bonjourDidRegister() }
                         }

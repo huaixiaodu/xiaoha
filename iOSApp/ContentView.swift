@@ -1157,6 +1157,25 @@ struct ContentView: View {
         let streaming = controller.isStreamingToNinebot
         let carPlayOn = controller.isCarPlaySourceActive
         return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "wifi")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(DS.textSecondary)
+                TextField("当前 Wi-Fi 名称（可选 SSID）", text: $controller.carPlayWiFiSSID)
+                    .font(.caption)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .foregroundStyle(DS.textSecondary)
+                Divider().frame(height: 16)
+                SecureField("密码", text: $controller.carPlayWiFiPassword)
+                    .font(.caption)
+                    .foregroundStyle(DS.textSecondary)
+                    .frame(width: 84)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .background(DS.surfaceHigh)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             Button {
                 controller.toggleCarPlaySource()
             } label: {

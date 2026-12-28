@@ -5,6 +5,13 @@ import CryptoKit
 import Darwin
 import Network
 
+/// NinebotDash 的静音保活（BackgroundKeepAlive）自己管理音频会话，不向 CarPlayAudio
+/// 暴露共享会话占用状态；NinebotDash 侧 CarPlay 音频默认关闭（audioEnabled = false），
+/// 因此这里恒为 false，避免 CarPlayAudio 去改动 NinebotDash 的保活会话。
+private enum CarPlayAudioSessionHolder {
+    static var holdsAudioSession: Bool { false }
+}
+
 private final class AudioDatagramPort {
     let port: UInt16
     private var source: DispatchSourceRead?
@@ -119,7 +126,7 @@ final class CarPlayAudio {
                 let session = AVAudioSession.sharedInstance()
                 let needsDuplexCategory = microphone != nil || Self.hasSpeakerOverride
                 var options: AVAudioSession.CategoryOptions = needsDuplexCategory ? [.defaultToSpeaker] : []
-                if BackgroundKeepAlive.holdsAudioSession { options.insert(.mixWithOthers) }
+                if CarPlayAudioSessionHolder.holdsAudioSession { options.insert(.mixWithOthers) }
                 let category: AVAudioSession.Category = needsDuplexCategory ? .playAndRecord : .playback
                 if session.category != category || session.mode != .default || session.categoryOptions != options {
                     try session.setCategory(category, mode: .default, options: options)
@@ -256,7 +263,7 @@ final class CarPlayAudio {
     private static func deactivateSessionIfIdle(releaseSpeakerOverride: Bool = false) {
         guard playingStreams == 0 else { return }
         let session = AVAudioSession.sharedInstance()
-        let keepAlive = BackgroundKeepAlive.holdsAudioSession
+        let keepAlive = CarPlayAudioSessionHolder.holdsAudioSession
         if hasSpeakerOverride {
             // A CarPlay audio format change tears down the old RTP stream. Keep the
             // output route through that replacement so iOS does not renegotiate again.

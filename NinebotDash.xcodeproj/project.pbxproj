@@ -288,6 +288,28 @@
 		2B1BCD7C0B6B536FF31957AD /* DirectAccessoryTransport.m in Sources */ = {isa = PBXBuildFile; fileRef = 0F664B38FD73945E25E2A574 /* DirectAccessoryTransport.m */; };
 		0D87AB9DE276C89715B2B52A /* TDSCarKitCrypto.c in Sources */ = {isa = PBXBuildFile; fileRef = 7E016A83F6A1A26B5EF1C62F /* TDSCarKitCrypto.c */; };
 		291E268365378050FA3CEE0E /* DLSecp256k1.c in Sources */ = {isa = PBXBuildFile; fileRef = 551AEC855A2C24E724A09D98 /* DLSecp256k1.c */; };
+		7B7464CCFD8DF0E203AA95F7 /* Addition.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA888ADA47ECA04CF1DF5997 /* Addition.swift */; };
+		F5B893CB9563BF764D215B74 /* BigInt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CF48ED093A9F2F113CF5A94 /* BigInt.swift */; };
+		7947A96EFE2AFD8FA4267491 /* BigUInt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4094255B4CFF231E1053F9ED /* BigUInt.swift */; };
+		3C4AC8760D7979D0FD9E4509 /* Bitwise Ops.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D3D2492F91E5F3FB0FA501F /* Bitwise Ops.swift */; };
+		E086480CD790CAE8BBFEF9F2 /* Codable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D826FFE8EAE929697359DBD /* Codable.swift */; };
+		DB425A191DF746CB80F4E14F /* Comparable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62A4652541039712FFCF36A5 /* Comparable.swift */; };
+		8135B1FC55EABBE79341DD60 /* Data Conversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74989A69DA9F90A5CC1C13EC /* Data Conversion.swift */; };
+		E7C3F30A31BDC0F9B5F15D50 /* Division.swift in Sources */ = {isa = PBXBuildFile; fileRef = 449CB34EF199147F64487160 /* Division.swift */; };
+		04F81F4CA6396EF3EE9C5E91 /* Exponentiation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F101B3ECA9B8622E23BE73C /* Exponentiation.swift */; };
+		0272877AD12EE7E9E49B6D9D /* Floating Point Conversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F76234BCC36EC0BBEC40F36 /* Floating Point Conversion.swift */; };
+		F623865B15FE233BD72BFC03 /* GCD.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C719A43FD408CD5B9412045 /* GCD.swift */; };
+		1ADA5365B144D475FC79F140 /* Hashable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED41DE5592C71EBAD482A /* Hashable.swift */; };
+		825E4CA8F248F758FAF117F6 /* Integer Conversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 967360168E94E235A0702BCD /* Integer Conversion.swift */; };
+		AF0909EC9070468FF5443BC4 /* Multiplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = A629BD7DF99D964C0DD9DAB6 /* Multiplication.swift */; };
+		8CBD57A9D55986351AA61E9E /* Prime Test.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E402E096830C3B611A35D4C /* Prime Test.swift */; };
+		0969B2A9C2C3E9678006B73A /* Random.swift in Sources */ = {isa = PBXBuildFile; fileRef = 370716799837CD11F5EEFB11 /* Random.swift */; };
+		1C8FBC2566E5BD4D979EF5BA /* Shifts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5616AEF07391989A6DED2F8F /* Shifts.swift */; };
+		E81FA8F3BC383433C2122D69 /* Square Root.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5812AA2505CC8F39B7670A95 /* Square Root.swift */; };
+		6E662C8D22AFD55068207CE1 /* Strideable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C272F7DA249945881512577 /* Strideable.swift */; };
+		3F42C113CD8AAD248AF08A24 /* String Conversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3620C8C000E9A3DB68C99F7E /* String Conversion.swift */; };
+		874282EEDB788262698B329D /* Subtraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3B1C1652F834321BD1B3002 /* Subtraction.swift */; };
+		EBBFE81545E4950B8ABB4B84 /* Words and Bits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9534A79BD2D5A138B086C469 /* Words and Bits.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -577,6 +599,28 @@
 		4420114E3725B1C791E598C7 /* CarPlay-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "CarPlay-Bridging-Header.h"; path = "iOSApp/CarPlay/CarPlay-Bridging-Header.h"; sourceTree = "<group>"; };
 		FFE77F443CDE509EF64D7DB5 /* DirectAccessoryTransport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "DirectAccessoryTransport.h"; path = "iOSApp/CarPlay/DirectAccessoryTransport.h"; sourceTree = "<group>"; };
 		44FB17832A0B3897C15B0528 /* TDSCarKitCrypto.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "TDSCarKitCrypto.h"; path = "iOSApp/CarPlay/Crypto/include/TDSCarKitCrypto.h"; sourceTree = "<group>"; };
+		EA888ADA47ECA04CF1DF5997 /* Addition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Addition.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Addition.swift"; sourceTree = "<group>"; };
+		6CF48ED093A9F2F113CF5A94 /* BigInt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BigInt.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/BigInt.swift"; sourceTree = "<group>"; };
+		4094255B4CFF231E1053F9ED /* BigUInt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BigUInt.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/BigUInt.swift"; sourceTree = "<group>"; };
+		6D3D2492F91E5F3FB0FA501F /* Bitwise Ops.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Bitwise Ops.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Bitwise Ops.swift"; sourceTree = "<group>"; };
+		7D826FFE8EAE929697359DBD /* Codable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Codable.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Codable.swift"; sourceTree = "<group>"; };
+		62A4652541039712FFCF36A5 /* Comparable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Comparable.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Comparable.swift"; sourceTree = "<group>"; };
+		74989A69DA9F90A5CC1C13EC /* Data Conversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Data Conversion.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Data Conversion.swift"; sourceTree = "<group>"; };
+		449CB34EF199147F64487160 /* Division.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Division.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Division.swift"; sourceTree = "<group>"; };
+		4F101B3ECA9B8622E23BE73C /* Exponentiation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Exponentiation.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Exponentiation.swift"; sourceTree = "<group>"; };
+		8F76234BCC36EC0BBEC40F36 /* Floating Point Conversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Floating Point Conversion.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Floating Point Conversion.swift"; sourceTree = "<group>"; };
+		6C719A43FD408CD5B9412045 /* GCD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "GCD.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/GCD.swift"; sourceTree = "<group>"; };
+		0D0ED41DE5592C71EBAD482A /* Hashable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Hashable.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Hashable.swift"; sourceTree = "<group>"; };
+		967360168E94E235A0702BCD /* Integer Conversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Integer Conversion.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Integer Conversion.swift"; sourceTree = "<group>"; };
+		A629BD7DF99D964C0DD9DAB6 /* Multiplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Multiplication.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Multiplication.swift"; sourceTree = "<group>"; };
+		8E402E096830C3B611A35D4C /* Prime Test.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Prime Test.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Prime Test.swift"; sourceTree = "<group>"; };
+		370716799837CD11F5EEFB11 /* Random.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Random.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Random.swift"; sourceTree = "<group>"; };
+		5616AEF07391989A6DED2F8F /* Shifts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Shifts.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Shifts.swift"; sourceTree = "<group>"; };
+		5812AA2505CC8F39B7670A95 /* Square Root.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Square Root.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Square Root.swift"; sourceTree = "<group>"; };
+		8C272F7DA249945881512577 /* Strideable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Strideable.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Strideable.swift"; sourceTree = "<group>"; };
+		3620C8C000E9A3DB68C99F7E /* String Conversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "String Conversion.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/String Conversion.swift"; sourceTree = "<group>"; };
+		D3B1C1652F834321BD1B3002 /* Subtraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Subtraction.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Subtraction.swift"; sourceTree = "<group>"; };
+		9534A79BD2D5A138B086C469 /* Words and Bits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Words and Bits.swift"; path = "iOSApp/CarPlay/Core/Vendor/BigInt/Words and Bits.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -894,6 +938,28 @@
 				4420114E3725B1C791E598C7 /* CarPlay-Bridging-Header.h */,
 				FFE77F443CDE509EF64D7DB5 /* DirectAccessoryTransport.h */,
 				44FB17832A0B3897C15B0528 /* TDSCarKitCrypto.h */,
+				EA888ADA47ECA04CF1DF5997 /* Addition.swift */,
+				6CF48ED093A9F2F113CF5A94 /* BigInt.swift */,
+				4094255B4CFF231E1053F9ED /* BigUInt.swift */,
+				6D3D2492F91E5F3FB0FA501F /* Bitwise Ops.swift */,
+				7D826FFE8EAE929697359DBD /* Codable.swift */,
+				62A4652541039712FFCF36A5 /* Comparable.swift */,
+				74989A69DA9F90A5CC1C13EC /* Data Conversion.swift */,
+				449CB34EF199147F64487160 /* Division.swift */,
+				4F101B3ECA9B8622E23BE73C /* Exponentiation.swift */,
+				8F76234BCC36EC0BBEC40F36 /* Floating Point Conversion.swift */,
+				6C719A43FD408CD5B9412045 /* GCD.swift */,
+				0D0ED41DE5592C71EBAD482A /* Hashable.swift */,
+				967360168E94E235A0702BCD /* Integer Conversion.swift */,
+				A629BD7DF99D964C0DD9DAB6 /* Multiplication.swift */,
+				8E402E096830C3B611A35D4C /* Prime Test.swift */,
+				370716799837CD11F5EEFB11 /* Random.swift */,
+				5616AEF07391989A6DED2F8F /* Shifts.swift */,
+				5812AA2505CC8F39B7670A95 /* Square Root.swift */,
+				8C272F7DA249945881512577 /* Strideable.swift */,
+				3620C8C000E9A3DB68C99F7E /* String Conversion.swift */,
+				D3B1C1652F834321BD1B3002 /* Subtraction.swift */,
+				9534A79BD2D5A138B086C469 /* Words and Bits.swift */,
 			);
 			name = iOSApp;
 			sourceTree = "<group>";
@@ -1256,6 +1322,28 @@
 				2B1BCD7C0B6B536FF31957AD /* DirectAccessoryTransport.m in Sources */,
 				0D87AB9DE276C89715B2B52A /* TDSCarKitCrypto.c in Sources */,
 				291E268365378050FA3CEE0E /* DLSecp256k1.c in Sources */,
+				7B7464CCFD8DF0E203AA95F7 /* Addition.swift in Sources */,
+				F5B893CB9563BF764D215B74 /* BigInt.swift in Sources */,
+				7947A96EFE2AFD8FA4267491 /* BigUInt.swift in Sources */,
+				3C4AC8760D7979D0FD9E4509 /* Bitwise Ops.swift in Sources */,
+				E086480CD790CAE8BBFEF9F2 /* Codable.swift in Sources */,
+				DB425A191DF746CB80F4E14F /* Comparable.swift in Sources */,
+				8135B1FC55EABBE79341DD60 /* Data Conversion.swift in Sources */,
+				E7C3F30A31BDC0F9B5F15D50 /* Division.swift in Sources */,
+				04F81F4CA6396EF3EE9C5E91 /* Exponentiation.swift in Sources */,
+				0272877AD12EE7E9E49B6D9D /* Floating Point Conversion.swift in Sources */,
+				F623865B15FE233BD72BFC03 /* GCD.swift in Sources */,
+				1ADA5365B144D475FC79F140 /* Hashable.swift in Sources */,
+				825E4CA8F248F758FAF117F6 /* Integer Conversion.swift in Sources */,
+				AF0909EC9070468FF5443BC4 /* Multiplication.swift in Sources */,
+				8CBD57A9D55986351AA61E9E /* Prime Test.swift in Sources */,
+				0969B2A9C2C3E9678006B73A /* Random.swift in Sources */,
+				1C8FBC2566E5BD4D979EF5BA /* Shifts.swift in Sources */,
+				E81FA8F3BC383433C2122D69 /* Square Root.swift in Sources */,
+				6E662C8D22AFD55068207CE1 /* Strideable.swift in Sources */,
+				3F42C113CD8AAD248AF08A24 /* String Conversion.swift in Sources */,
+				874282EEDB788262698B329D /* Subtraction.swift in Sources */,
+				EBBFE81545E4950B8ABB4B84 /* Words and Bits.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

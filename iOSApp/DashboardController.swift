@@ -167,6 +167,10 @@ private final class RenderPipeline {
         self.bleTransport = bleTransport
         self.navEngine = navEngine
         self.tileProcessor = tileProcessor
+        if let ssid = UserDefaults.standard.string(forKey: "nd_carplay_ssid"), !ssid.isEmpty,
+           let saved = Self.loadCarPlayWiFiPassword(for: ssid) {
+            carPlayWiFiPassword = saved
+        }
     }
 
     func evictHotThemeSprites(installId: String) {
@@ -2749,6 +2753,24 @@ final class DashboardController: ObservableObject {
     }
     @Published var carPlayWiFiPassword: String = ""
 
+    private static let carPlayWiFiFallbackKey = "nd_carplay_wifi_fallback"
+
+    /// 先查 Keychain；TrollStore 签名访问不到 Keychain 时退回 UserDefaults（Base64）。
+    private static func loadCarPlayWiFiPassword(for ssid: String) -> String? {
+        if let saved = try? WiFiCredentials.password(for: ssid), let saved, !saved.isEmpty { return saved }
+        let stored = UserDefaults.standard.dictionary(forKey: carPlayWiFiFallbackKey) as? [String: String]
+        if let encoded = stored?[ssid], let data = Data(base64Encoded: encoded),
+           let password = String(data: data, encoding: .utf8), !password.isEmpty { return password }
+        return nil
+    }
+
+    private static func saveCarPlayWiFiPassword(_ password: String, for ssid: String) {
+        try? WiFiCredentials.save(password, for: ssid)
+        var stored = UserDefaults.standard.dictionary(forKey: carPlayWiFiFallbackKey) as? [String: String] ?? [:]
+        stored[ssid] = Data(password.utf8).base64EncodedString()
+        UserDefaults.standard.set(stored, forKey: carPlayWiFiFallbackKey)
+    }
+
     func toggleCarPlaySource() {
         if isCarPlaySourceActive {
             stopCarPlaySource()
@@ -2788,13 +2810,15 @@ final class DashboardController: ObservableObject {
         config.audioEnabled = false
         let ssid = carPlayWiFiSSID.trimmingCharacters(in: .whitespacesAndNewlines)
         var password = carPlayWiFiPassword
-        if !ssid.isEmpty, password.isEmpty, let saved = try? WiFiCredentials.password(for: ssid) {
+        if !ssid.isEmpty, password.isEmpty, let saved = Self.loadCarPlayWiFiPassword(for: ssid) {
             password = saved
             carPlayWiFiPassword = saved
         }
-        if !ssid.isEmpty, !password.isEmpty { try? WiFiCredentials.save(password, for: ssid) }
+        if !ssid.isEmpty, !password.isEmpty { Self.saveCarPlayWiFiPassword(password, for: ssid) }
         config.ssid = ssid
         config.password = password
+        // 九号仪表固件在画面顶部覆盖自己的顶栏（5 寸为 848×44），CarPlay 显示区从顶栏下方开始。
+        if dashboardModel.brand == .ninebot { config.viewArea = DisplayViewArea(top: 44) }
         if #unavailable(iOS 17.0) { config.usesLocalIOS16Compatibility = true }
         let source = CarPlaySource(config: config, identity: identity)
         // 首轮带 Wi-Fi 组（填了 SSID 时）；自动重试轮按 iOS 16 分支做法改为省略 Wi-Fi 组。
@@ -2822,6 +2846,8 @@ final class DashboardController: ObservableObject {
         appendLog(ssid.isEmpty
             ? "CarPlay 0x4301 Wi-Fi 参数组：省略（未填 SSID）。若 8 秒内无回连，建议在输入框填入当前 Wi-Fi 名称与密码后重试"
             : "CarPlay 0x4301 Wi-Fi 参数组：使用 SSID「\(ssid)」（密码 \(password.count) 位）", category: "CARPLAY")
+        let area = config.viewArea.rect(width: canvas.width, height: canvas.height)
+        appendLog("CarPlay 显示区域：x=\(area.x) y=\(area.y) \(area.width)×\(area.height)（画布 \(canvas.width)×\(canvas.height)）", category: "CARPLAY")
     }
 
     func stopCarPlaySource() {

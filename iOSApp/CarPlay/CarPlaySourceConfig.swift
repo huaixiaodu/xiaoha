@@ -6,8 +6,9 @@ import Foundation
 import Darwin
 import Security
 
-/// The part of the output frame where CarPlay draws its interface. Only the full
-/// frame is used by NinebotDash (CarPlay fills the dashboard canvas edge to edge).
+/// The part of the output frame where CarPlay draws its interface, given as margins in output pixels.
+/// The rest of the frame stays black. NinebotDash uses it to keep CarPlay clear of the
+/// dashboard firmware's own top bar (九号 5 寸: 848×44 at the top of the 848×480 canvas).
 struct DisplayViewArea: Equatable {
     var left = 0
     var right = 0
@@ -15,13 +16,29 @@ struct DisplayViewArea: Equatable {
     var bottom = 0
 
     static let full = DisplayViewArea()
+    /// CarPlay needs at least 320 points on each side; keep that much.
+    static let minimumSide = 320
+
+    var isFull: Bool { self == .full }
 
     struct Rect: Equatable {
         let x: Int, y: Int, width: Int, height: Int
     }
 
+    /// Drawable area inside a `width`×`height` frame. Same clamping rules as CarWithin:
+    /// margins are clamped so the area keeps at least `minimumSide` (or the whole frame when
+    /// it is smaller) and even dimensions.
     func rect(width: Int, height: Int) -> Rect {
-        Rect(x: 0, y: 0, width: width, height: height)
+        if isFull { return Rect(x: 0, y: 0, width: width, height: height) }
+        func fit(_ start: Int, _ end: Int, _ total: Int) -> (Int, Int) {
+            let room = max(0, total - min(Self.minimumSide, total))
+            let start = min(max(0, start), room) & ~1
+            let end = min(max(0, end), room - start)
+            return (start, (total - start - end) & ~1)
+        }
+        let (x, w) = fit(left, right, width)
+        let (y, h) = fit(top, bottom, height)
+        return Rect(x: x, y: y, width: w, height: h)
     }
 }
 

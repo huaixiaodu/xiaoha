@@ -2820,7 +2820,7 @@ final class DashboardController: ObservableObject {
         source.start()
         appendLog("CarPlay 输入源启动：本机 \(address)，画布 \(canvas.width)×\(canvas.height) @ \(config.maxFPS) FPS", category: "CARPLAY")
         appendLog(ssid.isEmpty
-            ? "CarPlay 0x4301 Wi-Fi 参数组：省略（未填 SSID）"
+            ? "CarPlay 0x4301 Wi-Fi 参数组：省略（未填 SSID）。若 8 秒内无回连，建议在输入框填入当前 Wi-Fi 名称与密码后重试"
             : "CarPlay 0x4301 Wi-Fi 参数组：使用 SSID「\(ssid)」（密码 \(password.count) 位）", category: "CARPLAY")
     }
 
@@ -2845,7 +2845,7 @@ final class DashboardController: ObservableObject {
     private func retryCarPlayAfterControlTimeout(_ message: String) {
         guard isCarPlaySourceActive else { return }
         guard carPlayControlRetries < 2 else {
-            appendLog("CarPlay 控制连接连续失败 \(carPlayControlRetries) 轮，停止自动重试；请关闭再打开 Wi-Fi 后重试", category: "CARPLAY")
+            appendLog("\(message)：控制连接连续失败 \(carPlayControlRetries) 轮，停止自动重试；请关闭再打开 Wi-Fi 后重试", category: "CARPLAY")
             carPlayStatus = "CarPlay 控制连接未建立，请关闭再打开 Wi-Fi 后重试"
             return
         }

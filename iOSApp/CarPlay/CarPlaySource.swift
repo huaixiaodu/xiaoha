@@ -65,7 +65,10 @@ final class CarPlaySource {
     }
 
     func stop() {
-        queue.async { [weak self] in self?.stopOnQueue() }
+        // 必须强引用 self 直到 stopOnQueue 执行完：DashboardController 调完 stop() 就把
+        // carPlaySource 置 nil，弱引用会让 stopOnQueue 根本不跑，旧 NWListener 与 Bonjour
+        // 记录一直留着（端口 7000 被占、服务名变成 NinebotDash (2)/(3)…）。
+        queue.async { self.stopOnQueue() }
     }
 
     func requestKeyFrame() {
@@ -168,9 +171,8 @@ final class CarPlaySource {
                         }
                         self.probe.onControlWaitTimedOut = { [weak self] message in
                             guard let self else { return }
-                            self.log(message)
                             if let handler = self.onControlWaitTimedOut { handler(message) }
-                            else { self.status(message) }
+                            else { self.log(message); self.status(message) }
                         }
                         let beginAccessory = { [weak self] in
                             guard let self, self.generation == generation else { return }

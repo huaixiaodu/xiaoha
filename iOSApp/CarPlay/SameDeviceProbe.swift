@@ -204,7 +204,6 @@ final class SameDeviceProbe {
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self, self.active, self.generation == run, self.requested, !self.controlConnected else { return }
             let message = CWL("iOS 未发起 CarPlay 控制连接（已等 {1} 秒）", [String(describing: Int(wait))])
-            self.onLog?(message)
             if let callback = self.onControlWaitTimedOut { callback(message) }
             else { self.finish(message) }
         }

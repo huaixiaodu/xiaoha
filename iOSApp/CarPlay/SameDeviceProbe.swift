@@ -2,6 +2,11 @@ import Foundation
 import UIKit
 
 /// Main-queue session for the direct accessory transport.
+///
+/// iOS 16 兼容要点（移植自 CarWithin iOS 16.5 修复分支）：
+/// - 0x4301 必须排在 `_airplay._tcp` Bonjour 通告之后，否则 iPhone 收下请求却从不回连控制 TCP；
+/// - 8 秒内没有控制连接时回调上层换配件标识重试，而不是反复发同一份 0x4301 干等 45 秒；
+/// - 45 秒兜底计时保留，作为最后一道超时提示。
 final class SameDeviceProbe {
     private let transport = DirectAccessoryTransport()
     private var parser = IAP2Parser()
@@ -18,14 +23,32 @@ final class SameDeviceProbe {
     private var configuration: CarPlaySourceConfig?
     private var messageBytes = Data()
     private var requested = false
+    private var controlConnected = false
     private var milestone: CarPlayMediaSession.StartupMilestone?
     private var controlVerified = false
     private var receivedVideo = false
     private var expectsLocalControl = true
     private var restartedAfterHandoff = false
+
+    // Bonjour 就绪门控与 0x4301 重试状态
+    private var bonjourReady = false
+    private var bonjourAt: TimeInterval?
+    private var pendingStart: CarPlaySourceConfig?
+    private var resentAfterBonjour = false
+    private var fallbackScheduled = false
+    private var delayScheduled = false
+    /// Bonjour 注册完成后等待多久再发 0x4301（给 iOS 的 mDNS 缓存一点稳定时间）。
+    var startDelay: TimeInterval = 0.3
+    /// 首次 0x4301 是否带 Wi-Fi 参数组（NinebotDash 没有 SSID 采集，默认省略）。
+    var firstSendIncludesWiFi = false
+    /// 发出 0x4301 后等控制连接的时间；超时交给上层换标识重试。
+    var controlWait: TimeInterval = 8
+
     var onLog: ((String) -> Void)?
     var onFinished: ((String) -> Void)?
     var onStage: ((String) -> Void)?
+    /// 8 秒内没有控制连接时触发；未设置时按超时结束本次探测。
+    var onControlWaitTimedOut: ((String) -> Void)?
 
     func start(configuration: CarPlaySourceConfig, identity: AccessoryIdentity, expectsLocalControl: Bool = true,
                restartedAfterHandoff: Bool = false) {
@@ -85,22 +108,116 @@ final class SameDeviceProbe {
         active = false; generation = UUID(); transport.stop(); transport.onData = nil; parser = IAP2Parser()
         identity = nil; configuration = nil; messageBytes = Data(); sequence = 0x10; acknowledgement = 0
         session = 1; lastPayloadSequence = nil; linked = false; authenticated = false; identified = false; requested = false; controlVerified = false; receivedVideo = false
+        controlConnected = false
         milestone = nil
+        bonjourReady = false; bonjourAt = nil; pendingStart = nil
+        resentAfterBonjour = false; fallbackScheduled = false; delayScheduled = false
     }
     func noteStartupMilestone(_ next: CarPlayMediaSession.StartupMilestone) {
         guard active, expectsLocalControl, !receivedVideo,
               next.rawValue > (milestone?.rawValue ?? -1) else { return }
         milestone = next
     }
+    /// TCP 控制连接已建立（AirPlay RTSP 端口收到回连）。
+    func didConnectControl() {
+        guard active, !controlConnected else { return }
+        controlConnected = true
+        stage(CWL("CarPlay 控制连接已建立，正在协商会话"))
+    }
     func didVerifyControl() {
         guard active, !controlVerified else { return }
         controlVerified = true
+        controlConnected = true
         stage(CWL("CarPlay 控制连接已验证，等待视频"))
     }
     func didReceiveVideo() {
         guard active else { return }
         receivedVideo = true
     }
+
+    /// 由接收端在 `_airplay._tcp` Bonjour 记录真正注册完成后调用（主线程）。
+    func bonjourDidRegister() {
+        if bonjourAt == nil { bonjourAt = ProcessInfo.processInfo.systemUptime }
+        bonjourReady = true
+        guard active, !controlConnected else { return }
+        if let pendingStart {
+            attemptStart(pendingStart, generation: generation)
+        } else if requested, !resentAfterBonjour, let configuration {
+            // 极端情况下 0x4301 先发了出去：通告完成后再补发一次。
+            resentAfterBonjour = true
+            onLog?(CWL("AirPlay 服务通告完成，补发一次 0x4301"))
+            do { try requestSession(configuration, includeWiFi: firstSendIncludesWiFi) }
+            catch { onLog?(CWL("补发 0x4301 失败：{1}", [String(describing: error)])) }
+        }
+    }
+
+    private func attemptStart(_ configuration: CarPlaySourceConfig, generation run: UUID) {
+        guard active, generation == run, !controlConnected else { return }
+        guard bonjourReady, let registeredAt = bonjourAt else {
+            onLog?(CWL("CarPlay 已可用，但 AirPlay Bonjour 尚未就绪，暂缓 0x4301"))
+            scheduleFallback(generation: run)
+            return
+        }
+        let wait = registeredAt + max(0, startDelay) - ProcessInfo.processInfo.systemUptime
+        if wait > 0.05 {
+            guard !delayScheduled else { return }
+            delayScheduled = true
+            onLog?(CWL("等待 AirPlay 通告稳定后发送 0x4301，还需 {1} 毫秒", [String(Int(wait * 1000))]))
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self else { return }
+                self.delayScheduled = false
+                self.attemptStart(configuration, generation: run)
+            }
+            return
+        }
+        beginStart(configuration, generation: run)
+    }
+
+    /// Bonjour 通告迟迟不来时不无限等待：1.5 秒后按原样发送 0x4301。
+    private func scheduleFallback(generation run: UUID) {
+        guard !fallbackScheduled else { return }
+        fallbackScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.active, self.generation == run, !self.controlConnected else { return }
+            if !self.bonjourReady {
+                self.onLog?(CWL("等待 AirPlay 通告超时，按原样回复 0x4301"))
+                self.bonjourAt = ProcessInfo.processInfo.systemUptime - self.startDelay
+                self.bonjourReady = true
+            }
+            if let pending = self.pendingStart { self.attemptStart(pending, generation: run) }
+        }
+    }
+
+    private func beginStart(_ configuration: CarPlaySourceConfig, generation run: UUID) {
+        guard active, generation == run, !controlConnected, !requested else { return }
+        pendingStart = nil
+        do {
+            try requestSession(configuration, includeWiFi: firstSendIncludesWiFi)
+        } catch {
+            finish(CWL("会话请求失败：{1}", [String(describing: error.localizedDescription)]))
+            return
+        }
+        requested = true
+        stage(CWL("已请求在 {1}:{2} 启动 CarPlay，会话正在等待 TCP 连接", [String(describing: configuration.address), String(describing: configuration.port)]))
+        guard expectsLocalControl else { return }
+        let wait = controlWait
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self, self.active, self.generation == run, self.requested, !self.controlConnected else { return }
+            let message = CWL("iOS 未发起 CarPlay 控制连接（已等 {1} 秒）", [String(describing: Int(wait))])
+            self.onLog?(message)
+            if let callback = self.onControlWaitTimedOut { callback(message) }
+            else { self.finish(message) }
+        }
+        for delay in [3.0, 7.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.active, self.generation == run, !self.controlConnected else { return }
+                let addresses = CarPlaySourceConfig.localIPv4Addresses()
+                self.onLog?(CWL("已等 {1} 秒仍无控制连接；本机 IPv4：{2}",
+                    [String(format: "%.1f", delay), addresses.isEmpty ? CWL("无") : addresses.joined(separator: "、")]))
+            }
+        }
+    }
+
     private func requestSession(_ configuration: CarPlaySourceConfig, includeWiFi: Bool = true) throws {
         // 免配置仪表流程（九号等）中 SSID 可为空：仪表自身就是热点，不需要 Wi-Fi 组。
         // 空名称会触发 AccessoryMessages.WiFi 的 malformed 校验，直接终止会话；
@@ -108,6 +225,10 @@ final class SameDeviceProbe {
         let wifi = includeWiFi && !configuration.ssid.isEmpty
             ? try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
             : nil
+        onLog?(CWL("0x4301 参数：地址 {1}:{2}，设备 {3}，名称「{4}」，Wi-Fi 组 {5}，SSID {6} 字符，密码 {7} 字符，信道 {8}",
+            [String(describing: configuration.address), String(describing: configuration.port), String(describing: configuration.deviceID),
+             String(describing: configuration.name), String(describing: wifi == nil ? CWL("省略") : CWL("发送")),
+             String(configuration.ssid.utf8.count), String(configuration.password.utf8.count), String(describing: configuration.wifiChannel)]))
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi))
     }
@@ -201,7 +322,7 @@ final class SameDeviceProbe {
                     onLog?(CWL("CarPlay 可用传输 {1}：{2}", [String(describing: group.id), String(describing: value)]))
                 }
             }
-            if controlVerified || (!expectsLocalControl && requested) { return }
+            if controlConnected || controlVerified || (!expectsLocalControl && requested) { return }
             if configuration.carLinkVehiclePort != nil {
                 // BLE handoff already joined this network. Keep the current association.
                 guard !requested, CarPlaySourceConfig.wifiIPv4Address() == configuration.address else { return }
@@ -212,23 +333,9 @@ final class SameDeviceProbe {
                 return
             }
             if configuration.retriesLocalSourceAfterWiFiChange, requested { return }
-            try requestSession(configuration)
-            if !requested && expectsLocalControl && configuration.retriesLocalSourceAfterWiFiChange {
-                retryAfterNetworkHandoff(configuration, includeWiFi: true)
-            } else if !requested && expectsLocalControl {
-                let run = generation
-                for delay in [3.0, 6.0, 9.0] {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                        guard let self, self.active, self.generation == run, !self.controlVerified else { return }
-                        do { try self.requestSession(configuration) }
-                        catch { self.finish(CWL("会话重试失败：{1}", [String(describing: error)])) }
-                    }
-                }
-            }
-            requested = true
-            stage(expectsLocalControl
-                ? CWL("已请求在 {1}:{2} 启动 CarPlay，会话正在等待 TCP 连接", [String(describing: configuration.address), String(describing: configuration.port)])
-                : CWL("已向 {1}（{2}:{3}）请求 CarPlay。请保持此 App 运行并查看 iPad 画面。", [String(describing: configuration.name), String(describing: configuration.address), String(describing: configuration.port)]))
+            guard !requested, pendingStart == nil else { return }
+            pendingStart = configuration
+            attemptStart(configuration, generation: generation)
         default: onLog?(String(format: CWL("未处理的配件消息 0x%04X"), message.id))
         }
     }

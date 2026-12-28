@@ -88,11 +88,21 @@ struct CarPlaySourceConfig {
     /// device that already paired CarPlay keeps the same accessory identity.
     static func persistentDeviceID() -> String {
         if let existing = UserDefaults.standard.string(forKey: "receiverDeviceID") { return existing }
+        let value = freshDeviceID()
+        UserDefaults.standard.set(value, forKey: "receiverDeviceID")
+        return value
+    }
+
+    /// 新的本机配件标识。iOS 16 上 iPhone 迟迟不回连时，换一个标识重试比重复发相同 0x4301 有效。
+    static func freshDeviceID() -> String {
         var random = [UInt8](repeating: 0, count: 6)
         _ = SecRandomCopyBytes(kSecRandomDefault, random.count, &random)
         random[0] = (random[0] | 2) & 0xfe
-        let value = random.map { String(format: "%02X", $0) }.joined(separator: ":")
+        return random.map { String(format: "%02X", $0) }.joined(separator: ":")
+    }
+
+    static func adoptDeviceID(_ value: String) {
+        guard UserDefaults.standard.string(forKey: "receiverDeviceID") != value else { return }
         UserDefaults.standard.set(value, forKey: "receiverDeviceID")
-        return value
     }
 }

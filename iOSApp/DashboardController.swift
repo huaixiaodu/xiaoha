@@ -2741,11 +2741,13 @@ final class DashboardController: ObservableObject {
     @Published private(set) var isCarPlaySourceActive: Bool = false
     @Published private(set) var carPlayStatus: String = "CarPlay 未启动"
     private var carPlaySource: CarPlaySource?
+    private var carPlayControlRetries = 0
 
     func toggleCarPlaySource() {
         if isCarPlaySourceActive {
             stopCarPlaySource()
         } else {
+            carPlayControlRetries = 0
             startCarPlaySource()
         }
     }
@@ -2790,6 +2792,9 @@ final class DashboardController: ObservableObject {
         source.onFrame = { pixelBuffer in
             pipeline.offerCarPlayFrame(pixelBuffer)
         }
+        source.onControlWaitTimedOut = { [weak self] message in
+            DispatchQueue.main.async { self?.retryCarPlayAfterControlTimeout(message) }
+        }
         carPlaySource = source
         isCarPlaySourceActive = true
         carPlayStatus = "正在启动本机 CarPlay…"
@@ -2800,6 +2805,11 @@ final class DashboardController: ObservableObject {
     }
 
     func stopCarPlaySource() {
+        carPlayControlRetries = 0
+        stopCarPlaySourceInternal(logging: true)
+    }
+
+    private func stopCarPlaySourceInternal(logging: Bool) {
         guard isCarPlaySourceActive || carPlaySource != nil else { return }
         carPlaySource?.stop()
         carPlaySource = nil
@@ -2807,7 +2817,31 @@ final class DashboardController: ObservableObject {
         carPlayStatus = "CarPlay 未启动"
         pipeline.setCarPlayEnabled(false)
         pipeline.startTimer(fps: effectiveRenderFps)
-        appendLog("CarPlay 输入源已停止", category: "CARPLAY")
+        if logging { appendLog("CarPlay 输入源已停止", category: "CARPLAY") }
+    }
+
+    /// iOS 16 上发出 0x4301 后 8 秒内 iPhone 仍未回连控制 TCP：换一个配件标识重建监听与 iAP2 端点，
+    /// 最多两轮；第二轮同时更换 AirPlay pi/pk。超过两轮后保留当前监听等待迟到的回连。
+    private func retryCarPlayAfterControlTimeout(_ message: String) {
+        guard isCarPlaySourceActive else { return }
+        guard carPlayControlRetries < 2 else {
+            appendLog("CarPlay 控制连接连续失败 \(carPlayControlRetries) 轮，停止自动重试；请关闭再打开 Wi-Fi 后重试", category: "CARPLAY")
+            carPlayStatus = "CarPlay 控制连接未建立，请关闭再打开 Wi-Fi 后重试"
+            return
+        }
+        carPlayControlRetries += 1
+        let rotated = CarPlaySourceConfig.freshDeviceID()
+        CarPlaySourceConfig.adoptDeviceID(rotated)
+        if carPlayControlRetries == 2 {
+            let cleared = AirPlayCredentials.resetIdentity()
+            appendLog("第二轮控制连接重试同时更换 AirPlay pi/pk：\(cleared ? "成功" : "失败")", category: "CARPLAY")
+        }
+        appendLog("\(message)，自动重试第 \(carPlayControlRetries)/2 次：更换配件标识为 \(rotated)", category: "CARPLAY")
+        stopCarPlaySourceInternal(logging: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self, !self.isCarPlaySourceActive else { return }
+            self.startCarPlaySource()
+        }
     }
 
     /// CarPlay 要求显示区每边至少 320 点；仪表画布小于该下限时按比例放大到 320（保持偶数）。

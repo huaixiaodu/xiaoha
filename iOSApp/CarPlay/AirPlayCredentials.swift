@@ -94,6 +94,20 @@ final class AirPlayCredentials {
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
     }
+    /// 丢弃 AirPlay 接收端 pi/pk 与已配对控制端记录（不动 MFi 身份与 iAP2 配件标识）。
+    /// iOS 16 上 Pair-Verify 通过后仍可能被系统换新 pi/pk 重试，第二次控制连接重试用。
+    static func resetIdentity() -> Bool {
+        let identityQuery: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "local.tds.carkit.airplay", kSecAttrAccount as String: "identity"]
+        let controllersQuery: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "local.tds.carkit.controllers"]
+        let identityStatus = SecItemDelete(identityQuery as CFDictionary)
+        let controllersStatus = SecItemDelete(controllersQuery as CFDictionary)
+        let identityOK = identityStatus == errSecSuccess || identityStatus == errSecItemNotFound
+        let controllersOK = controllersStatus == errSecSuccess || controllersStatus == errSecItemNotFound
+        return identityOK && controllersOK
+    }
+
     init() throws {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "local.tds.carkit.airplay", kSecAttrAccount as String: "identity"]

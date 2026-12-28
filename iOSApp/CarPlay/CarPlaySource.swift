@@ -19,6 +19,9 @@ final class CarPlaySource {
     /// SameDeviceProbe 所有方法都跑在主线程（CoreAccessories 传输回调在主队列）。
     private let probe = SameDeviceProbe()
     private var nightMode: Bool?
+    /// `_airplay._tcp` 记录是否已真正注册；iOS 16 上必须等它注册后再让 iPhone 收到 0x4301。
+    private var airPlayServiceRegistered = false
+    private var pendingProbeStart: (() -> Void)?
 
     // 解码状态（仅 CarPlay 队列访问）
     private var parameters = VideoParameterSets(codec: .h264)
@@ -34,6 +37,8 @@ final class CarPlaySource {
     var onStatus: ((String) -> Void)?
     /// 每解码出一帧调用一次（BGRA CVPixelBuffer）。
     var onFrame: ((CVPixelBuffer) -> Void)?
+    /// 8 秒内没有控制连接时回调（主线程）；由 DashboardController 换配件标识重试。
+    var onControlWaitTimedOut: ((String) -> Void)?
 
     init(config: CarPlaySourceConfig, identity: AccessoryIdentity) {
         self.config = config
@@ -78,6 +83,8 @@ final class CarPlaySource {
 
     private func stopOnQueue() {
         generation = UUID()
+        airPlayServiceRegistered = false
+        pendingProbeStart = nil
         listener?.cancel(); listener = nil
         for connection in connections.values { connection.cancel() }
         connections.removeAll()
@@ -121,8 +128,22 @@ final class CarPlaySource {
                     "pk": airPlayIdentity.signingKey.publicKey.rawRepresentation.map { String(format: "%02x", $0) }.joined()
                 ]
                 candidate.service = NWListener.Service(name: config.name, type: "_airplay._tcp", txtRecord: NWTXTRecord(txt))
-                candidate.serviceRegistrationUpdateHandler = { [weak self] change in
-                    self?.log("Bonjour 注册状态：\(change)")
+                candidate.serviceRegistrationUpdateHandler = { [weak self, weak candidate] change in
+                    guard let self, let candidate, self.generation == generation, self.listener === candidate else { return }
+                    self.log("Bonjour 注册状态：\(change)")
+                    // iOS 16：_airplay._tcp 记录可被解析之前发出的 0x4301 不会被回连。
+                    guard String(describing: change).lowercased().hasPrefix("add") else { return }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.generation == generation else { return }
+                        self.airPlayServiceRegistered = true
+                        if let pending = self.pendingProbeStart {
+                            self.pendingProbeStart = nil
+                            self.log("AirPlay Bonjour 服务已注册，现在创建 iAP2 配件端点")
+                            pending()
+                        } else {
+                            self.probe.bonjourDidRegister()
+                        }
+                    }
                 }
             }
             listener = candidate
@@ -139,8 +160,33 @@ final class CarPlaySource {
                         live.port = actualPort
                         self.probe.onLog = { [weak self] message in self?.log(message) }
                         self.probe.onStage = { [weak self] message in self?.status(message) }
-                        self.probe.onFinished = { [weak self] message in self?.log("本机配件会话结束：\(message)") }
-                        self.probe.start(configuration: live, identity: self.identity)
+                        self.probe.onFinished = { [weak self] message in
+                            self?.log("本机配件会话结束：\(message)")
+                            self?.status(message)
+                        }
+                        self.probe.onControlWaitTimedOut = { [weak self] message in
+                            guard let self else { return }
+                            self.log(message)
+                            if let handler = self.onControlWaitTimedOut { handler(message) }
+                            else { self.status(message) }
+                        }
+                        let beginAccessory = { [weak self] in
+                            guard let self, self.generation == generation else { return }
+                            self.probe.start(configuration: live, identity: self.identity)
+                            if self.airPlayServiceRegistered { self.probe.bonjourDidRegister() }
+                        }
+                        if self.airPlayServiceRegistered {
+                            beginAccessory()
+                        } else {
+                            self.pendingProbeStart = beginAccessory
+                            self.log("等待 _airplay._tcp Bonjour 注册完成，暂不启动 iAP2")
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+                                guard let self, let pending = self.pendingProbeStart else { return }
+                                self.pendingProbeStart = nil
+                                self.log("Bonjour 等待超过 3 秒，先启动 iAP2；0x4301 由 SameDeviceProbe 的 1.5 秒兜底保护")
+                                pending()
+                            }
+                        }
                     }
                 case .failed(let error):
                     if port != nil, case .posix(.EADDRINUSE) = error {
@@ -160,13 +206,27 @@ final class CarPlaySource {
                 let state = SessionState(credentials: self.airPlayIdentity)
                 self.sessions[id] = state
                 if case .hostPort(let host, _) = connection.endpoint { state.peerAddress = "\(host)" }
+                self.log("RTSP TCP 已被监听器接受：远端 \(connection.endpoint)")
                 connection.stateUpdateHandler = { [weak self, weak connection] update in
                     guard let self, let connection else { return }
                     switch update {
                     case .ready:
                         self.log("收到控制连接")
+                        let run = self.generation
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.generation == run else { return }
+                            self.probe.didConnectControl()
+                        }
                         self.receive(connection, id: id, state: state)
-                    case .failed, .cancelled:
+                    case .waiting(let error):
+                        self.log("RTSP TCP 连接等待网络条件（远端 \(state.peerAddress)）：\(error.localizedDescription)")
+                    case .failed(let error):
+                        self.log("控制连接 TCP 失败（\(state.peerAddress)）：\(error.localizedDescription)")
+                        state.media?.stop()
+                        self.sessions.removeValue(forKey: id)
+                        self.connections.removeValue(forKey: id)
+                    case .cancelled:
+                        self.log("控制连接 TCP 已关闭（\(state.peerAddress)）")
                         state.media?.stop()
                         self.sessions.removeValue(forKey: id)
                         self.connections.removeValue(forKey: id)
@@ -303,10 +363,11 @@ final class CarPlaySource {
             guard state.cipher == nil, let setup = state.setup else { throw ProtocolError.malformed("pair-setup 不可用") }
             let body = try setup.handle(request.body)
             if setup.complete { log("Pair-Setup 已完成，已保存通过验证的控制端") }
-            return RTSPResponse(body: body, contentType: "application/pairing+tlv8")
+            // iOS 16.5+ 的 AirPlay/HAP 配对应答按 octet-stream 发送；pairing+tlv8 会被系统提前断开。
+            return RTSPResponse(body: body, contentType: "application/octet-stream")
         case ("POST", "/pair-verify"):
             guard state.cipher == nil, let verify = state.verify else { throw ProtocolError.malformed("pair-verify 不可用") }
-            return RTSPResponse(body: try verify.handle(request.body), contentType: "application/pairing+tlv8")
+            return RTSPResponse(body: try verify.handle(request.body), contentType: "application/octet-stream")
         case ("GET", "/info"), ("POST", "/info"):
             let info = CarPlayInfo.build(config)
             return RTSPResponse(body: try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0),

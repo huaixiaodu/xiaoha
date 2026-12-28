@@ -2896,7 +2896,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         setEditing(false)
         startButton.setTitle(CWL("取消连接"), for: .normal)
         statusLabel.text = waitingForVehicle
-            ? CWL("正在连接车辆。请在系统设置加入仪表 Wi-Fi。")
+            ? CWL("正在等待连接仪表热点：请在 iPhone「设置 › 无线局域网」加入仪表 Wi-Fi。不需要在 App 内添加网络，连上后自动继续启动。")
             : CWL("正在等待 Wi-Fi 分配 IP 地址…")
         networkStartupTask?.cancel()
         let gate = WiFiStartup(now: ProcessInfo.processInfo.systemUptime, vehicle: waitingForVehicle)

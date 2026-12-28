@@ -373,7 +373,16 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let browserViewersLabel = UILabel()
     private let browserCopyButton = UIButton(type: .system)
     private let bluetoothSetupSwitch = UISwitch()
-    private var needsNetworkDetails: Bool { modeControl.selectedSegmentIndex != 0 || bluetoothSetupSwitch.isOn }
+    /// Ported from NinebotDash 蓝牙配对后发起投屏: Ninebot dashboards host their own
+    /// hotspot, so the iPhone never needs a Wi-Fi name/password form here. The phone
+    /// just joins the dashboard network and the gateway is auto-detected below.
+    private var usesNinebotDashboardOutput: Bool {
+        modeControl.selectedSegmentIndex == 1 && outputMode.ninebotMode != nil
+    }
+    private var needsNetworkDetails: Bool {
+        if usesNinebotDashboardOutput { return false }
+        return modeControl.selectedSegmentIndex != 0 || bluetoothSetupSwitch.isOn
+    }
     private let startButton = UIButton(type: .system)
     private let heading = UILabel()
     private let explanation = UILabel()
@@ -2066,7 +2075,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             config.eylinkProfile = profile
         }
         if let mode = outputMode.ninebotMode {
-            config.ninebotAddress = importedVehicle?.address ?? (activeNinebotAddressField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            // Ported from NinebotDash: the dashboard gateway defaults to .1 of the
+            // joined hotspot subnet (CarWithin verified default 192.168.49.1), so a
+            // blank field auto-detects instead of forcing the user to add a network.
+            let manual = importedVehicle?.address ?? (activeNinebotAddressField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            config.ninebotAddress = manual.isEmpty ? (PxcConnection.gateway(for: config.address) ?? "192.168.49.1") : manual
             config.ninebotMode = mode
         }
         if outputMode.usesInstrumentWiFi {

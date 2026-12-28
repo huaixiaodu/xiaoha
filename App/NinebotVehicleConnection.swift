@@ -82,6 +82,11 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     private var pendingProjection: NinebotVehicle?
     private var pendingRePair: NinebotVehicle?
     private var autoPairOnPrecomm = false
+    // Ported from NinebotDash post-ack resilience: once the vehicle answers 0x5C
+    // idx=1 (P button accepted), a transient BLE drop must NOT fail the pairing.
+    // The reconnect verifies the accepted key directly via 0x5B -> 0x5D.
+    private var pairingWriteAcknowledged = false
+    private var pairingRecoveryCount = 0
     private var rePairScanTargetID: UUID?
     private var wantsSession = false
     private var scanRequested = false
@@ -262,6 +267,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             candidateKeys.removeAll()
             currentKey = key
             wantsSession = true
+            pairingWriteAcknowledged = false
+            pairingRecoveryCount = 0
             try crypto.setKey(nameBytes, authParameter)
             readyForButtonPress = false
             pairingAckWaitRetries = 0
@@ -511,6 +518,17 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                 serialNumber = Data(frame.payload.dropFirst(16).prefix(serialLength))
                 try crypto.setAuthParam(authParameter!)
                 crypto.startSerial()
+                // Ported from NinebotDash post-ack resilience: the vehicle already
+                // accepted this key on the P button before a transient drop, so the
+                // reconnect verifies 0x5D directly — no second P press required.
+                if pairingWriteAcknowledged, let accepted = attemptVehicle,
+                   let record = try? keyStore.load(for: accepted.id),
+                   record.pendingWriteAcknowledged, let acceptedKey = record.pendingKey {
+                    logBLE("重连后 P 键确认仍有效，直接用已确认密钥验证 0x5D（无需再按 P 键）")
+                    pairingWriteAcknowledged = false
+                    beginAuthentication(with: acceptedKey)
+                    return
+                }
                 if frame.index != 0, !candidateKeys.isEmpty {
                     beginAuthentication(with: candidateKeys.removeFirst())
                 } else {
@@ -531,6 +549,10 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                 if frame.index == 1, let key = currentKey, let selection = attemptVehicle {
                     retryTask?.cancel()
                     readyForButtonPress = false
+                    // Ported from NinebotDash: mark the P-button confirmation so a
+                    // transient disconnect can resume verification without a second press.
+                    pairingWriteAcknowledged = true
+                    pairingRecoveryCount = 0
                     logBLE("0x5C 已收到车端确认(idx=1)，切入 0x5D 认证")
                     try keyStore.acknowledgeWrite(key, for: selection.id)
                     candidateKeys.removeAll()
@@ -735,7 +757,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             } catch { self.fail(CWL("配对发送失败，待确认密钥仍已保存。"), retryable: false) }
         }
         retryTask = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: task)
+        // 1.5s matches NinebotDash's pairingProbeIntervalSec, tuned on real vehicles.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: task)
     }
 
     private func armDeadline(seconds: Double, action: @escaping (NinebotVehicleConnection) -> Void) {
@@ -856,6 +879,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         attemptVehicle = nil
         autoPairOnPrecomm = false
         rePairScanTargetID = nil
+        pairingWriteAcknowledged = false
+        pairingRecoveryCount = 0
     }
 
     private func scheduleReconnect() {
@@ -1011,6 +1036,18 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
             return
         }
         if !disconnecting && phase == .pairing {
+            // Ported from NinebotDash: a drop after the vehicle accepted the P-button
+            // key resumes verification on reconnect instead of failing the pairing.
+            if pairingWriteAcknowledged, pairingRecoveryCount < 1 {
+                pairingRecoveryCount += 1
+                logBLE("P 键确认后瞬断，自动重连并用已确认密钥验证 0x5D（\(pairingRecoveryCount)/1）")
+                transition(.reconnecting, CWL("已收到 P 键确认，正在重新连接完成最终验证…"))
+                resetAttempt()
+                peripheral = nil
+                reconnectAfterDisconnect = false
+                scheduleReconnect()
+                return
+            }
             fail(CWL("配对连接已中断，已停止自动重试；待确认密钥已保留。"), retryable: false)
             return
         }
@@ -1082,6 +1119,11 @@ extension NinebotVehicleConnection: @preconcurrency CBPeripheralDelegate {
                 let frame = try VehicleBLEFrame.decode(plain)
                 invalidPacketCount = 0
                 handle(frame)
+            } catch let error as V2CryptoError where error == .staleSerial {
+                // Ported from NinebotDash: duplicate/consumed serials arrive when the
+                // vehicle re-announces state; harmless, must not trip the invalid counter.
+                logBLE("RX 序号重复/过期帧已忽略（phase=\(phase.rawValue)）")
+                continue
             } catch {
                 invalidPacketCount += 1
                 if invalidPacketCount == 1 || invalidPacketCount == 8 {

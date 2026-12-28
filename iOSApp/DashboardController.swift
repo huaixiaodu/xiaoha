@@ -2808,6 +2808,7 @@ final class DashboardController: ObservableObject {
         config.maxFPS = CarPlayInfo.sanitizedFPS(dashboardModel.maxFps)
         config.videoCodec = .h264
         config.audioEnabled = false
+        config.viewArea = Self.carPlayViewArea(for: dashboardModel)
         let ssid = carPlayWiFiSSID.trimmingCharacters(in: .whitespacesAndNewlines)
         var password = carPlayWiFiPassword
         if !ssid.isEmpty, password.isEmpty, let saved = Self.loadCarPlayWiFiPassword(for: ssid) {
@@ -2846,6 +2847,11 @@ final class DashboardController: ObservableObject {
         appendLog(ssid.isEmpty
             ? "CarPlay 0x4301 Wi-Fi 参数组：省略（未填 SSID）。若 8 秒内无回连，建议在输入框填入当前 Wi-Fi 名称与密码后重试"
             : "CarPlay 0x4301 Wi-Fi 参数组：使用 SSID「\(ssid)」（密码 \(password.count) 位）", category: "CARPLAY")
+        let drawn = config.viewArea.rect(width: canvas.width, height: canvas.height)
+        appendLog(config.viewArea.isFull
+            ? "CarPlay 画面区域：全幅 \(canvas.width)×\(canvas.height)"
+            : "CarPlay 画面区域：\(drawn.width)×\(drawn.height) @ (\(drawn.x),\(drawn.y))，让出仪表顶栏 \(config.viewArea.top) px（仅影响 CarPlay 画面，NinebotDash 自身画面不裁）",
+            category: "CARPLAY")
         let area = config.viewArea.rect(width: canvas.width, height: canvas.height)
         appendLog("CarPlay 显示区域：x=\(area.x) y=\(area.y) \(area.width)×\(area.height)（画布 \(canvas.width)×\(canvas.height)）", category: "CARPLAY")
     }
@@ -2887,6 +2893,16 @@ final class DashboardController: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             guard let self, !self.isCarPlaySourceActive else { return }
             self.startCarPlaySource()
+        }
+    }
+
+    /// 九号仪表固件自带顶栏会盖住视频顶部，只让 CarPlay 画面避开顶栏；NinebotDash 自己的画面不裁。
+    /// 5 寸：848×480 顶栏 44 px → CarPlay 绘制区 848×436；7 寸：1024×600 顶栏 58 px → 1024×542。
+    private static func carPlayViewArea(for model: NinebotDashboardModel) -> DisplayViewArea {
+        switch model {
+        case .fiveInch: return DisplayViewArea(top: 44)
+        case .sevenInch: return DisplayViewArea(top: 58)
+        default: return .full
         }
     }
 

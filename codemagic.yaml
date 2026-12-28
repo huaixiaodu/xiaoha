@@ -1,0 +1,32 @@
+# Codemagic 构建配置 — NinebotDash + CarPlay 输入源 未签名 IPA
+# 分支 ninebotdash：在 NinebotDash（BLE/主题/遥测 + KCP 推流）基础上加入从 CarWithin 移植的
+# 本机 CarPlay 接收端（RTSP + MFiSAP + Pair-Verify + CarPlayMediaSession → 解码 → streamer.submitFrame）。
+# 真车启动 CarPlay 需要 MFi 配件身份：Codemagic 环境变量组 mfi_identity 里的
+# MFI_CERT_P7B_B64 / MFI_LEAF_CER_B64 / MFI_PRIVATE_X963_B64（secure，base64）。
+# 注入后由构建脚本在打包阶段放进 NinebotDash.app 根目录，供 AccessoryIdentityStore.loadFromBundle() 读取。
+workflows:
+  ninebotdash-carplay-ipa:
+    name: Build NinebotDash+CarPlay unsigned IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - mfi_identity
+    scripts:
+      - name: 注入 MFi 配件身份
+        script: |
+          mkdir -p iOSApp/BundledIdentity
+          if [ -n "$MFI_CERT_P7B_B64" ] && [ -n "$MFI_LEAF_CER_B64" ] && [ -n "$MFI_PRIVATE_X963_B64" ]; then
+            echo "$MFI_CERT_P7B_B64" | base64 --decode > iOSApp/BundledIdentity/certificate.p7b
+            echo "$MFI_LEAF_CER_B64" | base64 --decode > iOSApp/BundledIdentity/leaf.cer
+            echo "$MFI_PRIVATE_X963_B64" | base64 --decode > iOSApp/BundledIdentity/private.x963
+            echo "已注入 MFi 配件身份。"
+          else
+            echo "未检测到 MFi 身份变量，构建不含配件身份（CarPlay 输入源不可用，其余功能正常）。"
+          fi
+      - name: Build & package unsigned IPA (Tools/ci_build_ninebotdash_carplay.sh)
+        script: |
+          bash Tools/ci_build_ninebotdash_carplay.sh
+    artifacts:
+      - NinebotDash-CarPlay-unsigned.ipa
+      - build.log

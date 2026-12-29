@@ -31,6 +31,7 @@ final class CarPlayTelemetryHUD {
         case .fiveInch: return Rect(x: 642, y: 260, width: 206, height: 220)
         case .sevenInch: return Rect(x: 744, y: 332, width: 280, height: 268)
         case .fourThreeInch: return Rect(x: 408, y: 180, width: 156, height: 140)
+        default: return nil  // 极核等无原生遮挡的屏型整屏都是 CarPlay，没有空闲区
         }
     }
 

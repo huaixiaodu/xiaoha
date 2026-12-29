@@ -98,6 +98,8 @@ private final class RenderPipeline {
     private var loggedXiaohaBgHold: Bool = false
     private var lastSnapshot: TelemetrySnapshot?
     private var wasStreamerReady: Bool = false
+    /// CarPlay 右下空闲区电量/功率 HUD 开关（由 DashboardController 推送，受 lock 保护）。
+    private var carPlayHUDEnabled: Bool = true
 
     private var pendingPreviewImage: CGImage?
     private var isDeliveringPreview: Bool = false
@@ -111,6 +113,13 @@ private final class RenderPipeline {
     private var carPlayLastSubmittedSeq: UInt64 = 0
     private var carPlayLastSubmitAt: Double = -.infinity
     private var carPlayLastFrameAt: Double = -.infinity
+    /// 右下空闲区的电量/功率 HUD 合成器（只在渲染队列上用）。
+    private let carPlayHUD = CarPlayTelemetryHUD()
+
+    /// 由主线程推送：设置页的「右下角显示电量 / 功率」开关。
+    func setCarPlayHUDEnabled(_ enabled: Bool) {
+        lock.withLock { carPlayHUDEnabled = enabled }
+    }
 
     /// 由 CarPlay 解码队列回调：保存最新一帧，等待渲染循环取走（最新帧覆盖旧帧）。
     func offerCarPlayFrame(_ pixelBuffer: CVPixelBuffer) {
@@ -2758,11 +2767,12 @@ final class DashboardController: ObservableObject {
     private var carPlayControlRetries = 0
     /// 多点触摸槽位（手机全屏预览 / 浏览器预览共用 CarPlay 的两个 HID 槽位）。
     private var carPlayTouchSlots = TouchSlots(count: CarPlayInfo.touchContacts)
-    /// 右下空闲区的电量/功率 HUD 合成器（只在渲染队列上用）。
-    private let carPlayHUD = CarPlayTelemetryHUD()
     /// 是否在 CarPlay 画面右下空闲区叠电量/功率 HUD（设置页可关）。
     @Published var carPlayHUDEnabled: Bool = (UserDefaults.standard.object(forKey: "nd_carplay_hud") as? Bool) ?? true {
-        didSet { UserDefaults.standard.set(carPlayHUDEnabled, forKey: "nd_carplay_hud") }
+        didSet {
+            UserDefaults.standard.set(carPlayHUDEnabled, forKey: "nd_carplay_hud")
+            pipeline.setCarPlayHUDEnabled(carPlayHUDEnabled)
+        }
     }
     /// CarPlay 0x4301 的 Wi-Fi 参数组（可选）：填了就把当前热点 SSID/密码放进 group 1；
     /// 留空则省略 Wi-Fi 组（同机 CarPlay 手机已在该热点上，原理上可不带）。
@@ -2890,6 +2900,7 @@ final class DashboardController: ObservableObject {
         carPlaySource = source
         isCarPlaySourceActive = true
         carPlayStatus = "正在启动本机 CarPlay…"
+        pipeline.setCarPlayHUDEnabled(carPlayHUDEnabled)
         pipeline.setCarPlayEnabled(true)
         pipeline.startTimer(fps: max(effectiveRenderFps, 30))
         source.start()

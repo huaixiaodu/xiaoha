@@ -348,7 +348,7 @@ private final class RenderPipeline {
         var curWallpaperThemeId: String? = nil
         var curWallpaperPresentation = WallpaperPresentation()
         var curSelection: ThemeSelection = .builtin(.cyberSport)
-        let (curThemeDesc, curModel, curDemo, curDemoNav, curDemoTire, curRangeMode, curPreferBLE, curCtrlCfg, curBmsCfg, curMaxScale, curStreaming, curAntiPreempt, curForeground, curTarget, curBat, curChg, curBatCfg, curXiaoha, curAmapKey, curDarkMap, curSimpleNav) = lock.withLock {
+        let (curThemeDesc, curModel, curDemo, curDemoNav, curDemoTire, curRangeMode, curPreferBLE, curCtrlCfg, curBmsCfg, curMaxScale, curStreaming, curAntiPreempt, curForeground, curTarget, curBat, curChg, curBatCfg, curXiaoha, curAmapKey, curDarkMap, curSimpleNav, curCarPlayHUD) = lock.withLock {
             curWeatherAlert = weatherAlertEnabled
             curNitroCfg = nitroConfig
             curDemoNitroState = demoNitroState
@@ -357,7 +357,7 @@ private final class RenderPipeline {
             curWallpaperThemeId = activeWallpaperThemeId
             curWallpaperPresentation = activeWallpaperPresentation
             curSelection = themeSelection
-            return (themeDescriptor, dashboardModel, demoMode, demoNavigationEnabled, demoTirePressureEnabled, ninebotRangeMode, preferBLE, controllerConfig, bmsConfig, maxScaleKmh, streaming, antiPreemptKeepalive, appForeground, targetIP, batteryLevel, isCharging, batterySettings, xiaohaReading, amapKey, darkMapBackdropEnabled, navSimpleModeEnabled)
+            return (themeDescriptor, dashboardModel, demoMode, demoNavigationEnabled, demoTirePressureEnabled, ninebotRangeMode, preferBLE, controllerConfig, bmsConfig, maxScaleKmh, streaming, antiPreemptKeepalive, appForeground, targetIP, batteryLevel, isCharging, batterySettings, xiaohaReading, amapKey, darkMapBackdropEnabled, navSimpleModeEnabled, carPlayHUDEnabled)
         }
         let hasHTTPStream = previewServer.hasActiveStreamClients
         let streamerReady = curStreaming && streamer.acceptsVideoFrames
@@ -787,11 +787,20 @@ private final class RenderPipeline {
         if carPlayOn {
             // CarPlay 模式：不再渲染自绘主题，只把新到的 CarPlay 解码帧推给仪表并刷新预览。
             if let cp = carPlayNewFrame {
+                // 右下空闲区（原生悬浮卡下方、CarPlay 画布之外）叠一张电量/功率 HUD；
+                // 合成失败或关掉开关时直接用原帧，不影响投屏。
+                let outFrame: CVPixelBuffer
+                if curCarPlayHUD, let hudRect = CarPlayTelemetryHUD.hudRect(for: curModel),
+                   let composed = carPlayHUD.compose(frame: cp, snapshot: snap, rect: hudRect) {
+                    outFrame = composed
+                } else {
+                    outFrame = cp
+                }
                 if streamerReady {
-                    streamer.submitFrame(cp)
+                    streamer.submitFrame(outFrame)
                 }
                 if curForeground || needHTTPJPEG {
-                    cgImage = renderer.makeCGImage(from: cp)
+                    cgImage = renderer.makeCGImage(from: outFrame)
                 }
                 if curForeground, let cg = cgImage {
                     deliverPreviewImage(cg)
@@ -2749,6 +2758,12 @@ final class DashboardController: ObservableObject {
     private var carPlayControlRetries = 0
     /// 多点触摸槽位（手机全屏预览 / 浏览器预览共用 CarPlay 的两个 HID 槽位）。
     private var carPlayTouchSlots = TouchSlots(count: CarPlayInfo.touchContacts)
+    /// 右下空闲区的电量/功率 HUD 合成器（只在渲染队列上用）。
+    private let carPlayHUD = CarPlayTelemetryHUD()
+    /// 是否在 CarPlay 画面右下空闲区叠电量/功率 HUD（设置页可关）。
+    @Published var carPlayHUDEnabled: Bool = (UserDefaults.standard.object(forKey: "nd_carplay_hud") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(carPlayHUDEnabled, forKey: "nd_carplay_hud") }
+    }
     /// CarPlay 0x4301 的 Wi-Fi 参数组（可选）：填了就把当前热点 SSID/密码放进 group 1；
     /// 留空则省略 Wi-Fi 组（同机 CarPlay 手机已在该热点上，原理上可不带）。
     @Published var carPlayWiFiSSID: String = UserDefaults.standard.string(forKey: "nd_carplay_ssid") ?? "" {
@@ -2885,7 +2900,7 @@ final class DashboardController: ObservableObject {
         let drawn = config.viewArea.rect(width: canvas.width, height: canvas.height)
         appendLog(config.viewArea.isFull
             ? "CarPlay 画面区域：全幅 \(canvas.width)×\(canvas.height)"
-            : "CarPlay 画面区域：\(drawn.width)×\(drawn.height) @ (\(drawn.x),\(drawn.y))，让出仪表顶栏 \(config.viewArea.top) px（仅影响 CarPlay 画面，NinebotDash 自身画面不裁）",
+            : "CarPlay 画面区域：\(drawn.width)×\(drawn.height) @ (\(drawn.x),\(drawn.y))，让出仪表顶栏 \(config.viewArea.top) px、右悬浮框 \(config.viewArea.right) px（仅影响 CarPlay 画面，NinebotDash 自身画面不裁）",
             category: "CARPLAY")
         appendLog("CarPlay 触摸回传已就绪：手机全屏预览可直接触摸控制；HTTP 预览页支持触摸与主页/返回/Siri 等按键", category: "CARPLAY")
     }
@@ -2931,12 +2946,17 @@ final class DashboardController: ObservableObject {
         }
     }
 
-    /// 九号仪表固件自带顶栏会盖住视频顶部，只让 CarPlay 画面避开顶栏；NinebotDash 自己的画面不裁。
-    /// 5 寸：848×480 顶栏 44 px → CarPlay 绘制区 848×436；7 寸：1024×600 顶栏 58 px → 1024×542。
+    /// 九号仪表固件自带顶栏（全宽）和右上悬浮车速/电量卡会盖住视频；把 CarPlay 绘制区收进
+    /// 它们之外的那个矩形（CarPlay 的 viewArea 只能是矩形，切不出 L 形），右下剩余空闲区留给
+    /// NinebotDash 自绘的电量/功率 HUD（见 `CarPlayTelemetryHUD`）。
+    /// 5 寸：顶栏 44 + 右让 206（848−642）→ 642×436 @ (0,44)；
+    /// 7 寸：顶栏 58 + 右让 280（1024−744）→ 744×542 @ (0,58)；
+    /// 4.3 寸：画布放大到 564×320，顶栏 28 px 因 CarPlay 最小边 320 已无余量，只能右让 156 → 408×320 @ (0,0)。
     private static func carPlayViewArea(for model: NinebotDashboardModel) -> DisplayViewArea {
         switch model {
-        case .fiveInch: return DisplayViewArea(top: 44)
-        case .sevenInch: return DisplayViewArea(top: 58)
+        case .fiveInch: return DisplayViewArea(right: 206, top: 44)
+        case .sevenInch: return DisplayViewArea(right: 280, top: 58)
+        case .fourThreeInch: return DisplayViewArea(right: 156)
         default: return .full
         }
     }

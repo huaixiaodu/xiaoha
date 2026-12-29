@@ -2142,6 +2142,9 @@ private struct SettingsSheet: View {
                             .font(.subheadline)
                             .frame(width: 96)
                     }
+                    Toggle(isOn: $controller.carPlayHUDEnabled) {
+                        SettingsLabel(title: "右下角显示电量 / 功率", subtitle: "CarPlay 画面让出顶栏和右悬浮框后，右下空闲区用 NinebotDash 遥测自绘电量与功率", icon: "battery.75", tint: DS.green)
+                    }
                     if controller.isCarPlaySourceActive {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                             ForEach([CarPlayControl.home, .back, .select, .previous, .playPause, .next, .siri, .hookSwitch], id: \.self) { control in

@@ -135,10 +135,11 @@ public final class BatteryTelemetryResolver {
             )
         }
 
-        // Check Xiaoha reading freshness
+        // Check Xiaoha reading freshness. Cloud-sourced readings (`HB-CLOUD`) are gated by the
+        // controller's cloud switch instead of the BLE scanner flag, so they work even with BLE scan off.
         var xiaohaAgeSec: TimeInterval?
         var freshXiaoha: (reading: XiaohaBatteryReading, age: TimeInterval)?
-        if config.xiaohaEnabled, let xh = xiaohaReading {
+        if let xh = xiaohaReading, (config.xiaohaEnabled || xh.isCloudReading) {
             let age = max(0.0, uptime - xh.observedUptime)
             xiaohaAgeSec = age
             if age <= xiaohaStaleTimeoutSec {
@@ -191,8 +192,8 @@ public final class BatteryTelemetryResolver {
         // Priority 3.5: Graceful background hold when OS suspends unfiltered Xiaoha BLE scanning
         // (e.g. iOS lock-screen with no advertised Service UUID) and no live vehicle BLE battery exists.
         if allowStaleXiaohaHold,
-           config.xiaohaEnabled,
            let xh = xiaohaReading,
+           (config.xiaohaEnabled || xh.isCloudReading),
            let age = xiaohaAgeSec,
            age <= xiaohaBackgroundHoldTimeoutSec {
             return ResolvedBatteryState(

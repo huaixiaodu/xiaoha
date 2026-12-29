@@ -129,7 +129,11 @@ public struct BatterySettingsConfig: Codable, Sendable, Equatable {
 }
 
 /// Parsed Xiaoha lithium battery BLE broadcast sample (e.g. `HBB1000000001SOC046`).
+/// Also carries cloud-sourced samples (Hellobike switch-power API) tagged with `cloudPrefix`.
 public struct XiaohaBatteryReading: Sendable, Equatable {
+    /// 云端读数的固定前缀，用来和 BLE 广播（`HBB...`）区分：云端不依赖 `xiaohaEnabled` 扫描开关。
+    public static let cloudPrefix = "HB-CLOUD"
+
     public let percent: Int
     public let devicePrefix: String
     public let rawName: String
@@ -138,6 +142,8 @@ public struct XiaohaBatteryReading: Sendable, Equatable {
     public let advertisedServiceUUIDs: [String]
     public let observedAt: Date
     public let observedUptime: TimeInterval
+
+    public var isCloudReading: Bool { devicePrefix == Self.cloudPrefix }
 
     public init(
         percent: Int,
@@ -223,8 +229,9 @@ public struct ResolvedBatteryState: Sendable, Equatable {
             if let p = pctPart { return "\(prefix) \(p)" }
             return voltPart.map { "BMS 电压 \($0)" } ?? "BMS --"
         case .xiaohaBLE:
-            if let v = voltPart, let p = pctPart { return "小哈 \(p) | 电压 \(v)" }
-            return "小哈 \(pctPart ?? "--")"
+            let tag = (xiaohaDeviceName?.hasPrefix("小哈云端") == true) ? "小哈云端" : "小哈"
+            if let v = voltPart, let p = pctPart { return "\(tag) \(p) | 电压 \(v)" }
+            return "\(tag) \(pctPart ?? "--")"
         case .vehicleBLE:
             if let v = voltPart, let p = pctPart { return "电量 \(p) | 电压 \(v)" }
             return "电量 \(pctPart ?? "--")"

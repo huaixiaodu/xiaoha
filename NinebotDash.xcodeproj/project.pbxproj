@@ -33,6 +33,7 @@
 		BE900CE260020DD81EF7666E /* BatteryTelemetryResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 530FC2F6895BAF5F25DFFBCF /* BatteryTelemetryResolver.swift */; };
 		7437F874406E5483DBDAEF3F /* VoltageBatteryEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7581E07DFA20E790554E6F3D /* VoltageBatteryEstimator.swift */; };
 		64E607220B0F5EF8767A91EE /* XiaohaAdvertisementParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7615D170DE5158FF1A7BC442 /* XiaohaAdvertisementParser.swift */; };
+		A1C7E5D3B9F24A6C8D0E2F41 /* HellobikeCloudClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D8F6E4C0A35B7D9E1F3042 /* HellobikeCloudClient.swift */; };
 		4CCCB7F93EA73916ED0D7A10 /* APTControllerDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1199CCD72B73E2317961F549 /* APTControllerDriver.swift */; };
 		FCE9E47A6E562167BE49A461 /* AUSIControllerDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6345521F3E21B3D6B67F02FC /* AUSIControllerDriver.swift */; };
 		44432FE8D98E0881DC6A603E /* BSTControllerDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83CB1B859CC4883E2AA675B9 /* BSTControllerDriver.swift */; };
@@ -342,6 +343,7 @@
 		530FC2F6895BAF5F25DFFBCF /* BatteryTelemetryResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BatteryTelemetryResolver.swift"; path = "Sources/NinebotDashCore/Battery/BatteryTelemetryResolver.swift"; sourceTree = "<group>"; };
 		7581E07DFA20E790554E6F3D /* VoltageBatteryEstimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "VoltageBatteryEstimator.swift"; path = "Sources/NinebotDashCore/Battery/VoltageBatteryEstimator.swift"; sourceTree = "<group>"; };
 		7615D170DE5158FF1A7BC442 /* XiaohaAdvertisementParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "XiaohaAdvertisementParser.swift"; path = "Sources/NinebotDashCore/Battery/XiaohaAdvertisementParser.swift"; sourceTree = "<group>"; };
+		B2D8F6E4C0A35B7D9E1F3042 /* HellobikeCloudClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HellobikeCloudClient.swift"; path = "Sources/NinebotDashCore/Battery/HellobikeCloudClient.swift"; sourceTree = "<group>"; };
 		1199CCD72B73E2317961F549 /* APTControllerDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "APTControllerDriver.swift"; path = "Sources/NinebotDashCore/Controllers/APTControllerDriver.swift"; sourceTree = "<group>"; };
 		6345521F3E21B3D6B67F02FC /* AUSIControllerDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AUSIControllerDriver.swift"; path = "Sources/NinebotDashCore/Controllers/AUSIControllerDriver.swift"; sourceTree = "<group>"; };
 		83CB1B859CC4883E2AA675B9 /* BSTControllerDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BSTControllerDriver.swift"; path = "Sources/NinebotDashCore/Controllers/BSTControllerDriver.swift"; sourceTree = "<group>"; };
@@ -675,6 +677,7 @@
 				530FC2F6895BAF5F25DFFBCF /* BatteryTelemetryResolver.swift */,
 				7581E07DFA20E790554E6F3D /* VoltageBatteryEstimator.swift */,
 				7615D170DE5158FF1A7BC442 /* XiaohaAdvertisementParser.swift */,
+				B2D8F6E4C0A35B7D9E1F3042 /* HellobikeCloudClient.swift */,
 				1199CCD72B73E2317961F549 /* APTControllerDriver.swift */,
 				6345521F3E21B3D6B67F02FC /* AUSIControllerDriver.swift */,
 				83CB1B859CC4883E2AA675B9 /* BSTControllerDriver.swift */,
@@ -1183,6 +1186,7 @@
 				BE900CE260020DD81EF7666E /* BatteryTelemetryResolver.swift in Sources */,
 				7437F874406E5483DBDAEF3F /* VoltageBatteryEstimator.swift in Sources */,
 				64E607220B0F5EF8767A91EE /* XiaohaAdvertisementParser.swift in Sources */,
+				A1C7E5D3B9F24A6C8D0E2F41 /* HellobikeCloudClient.swift in Sources */,
 				4CCCB7F93EA73916ED0D7A10 /* APTControllerDriver.swift in Sources */,
 				FCE9E47A6E562167BE49A461 /* AUSIControllerDriver.swift in Sources */,
 				44432FE8D98E0881DC6A603E /* BSTControllerDriver.swift in Sources */,
@@ -1404,7 +1408,7 @@
 				SWIFT_OBJC_BRIDGING_HEADER = "iOSApp/CarPlay/CarPlay-Bridging-Header.h";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 43;
+				CURRENT_PROJECT_VERSION = 44;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = iOSApp/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -1412,7 +1416,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.8.7;
+				MARKETING_VERSION = 1.8.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.zyfzsi.ninebotdash;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1433,7 +1437,7 @@
 				SWIFT_OBJC_BRIDGING_HEADER = "iOSApp/CarPlay/CarPlay-Bridging-Header.h";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 43;
+				CURRENT_PROJECT_VERSION = 44;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = iOSApp/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -1441,7 +1445,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.8.7;
+				MARKETING_VERSION = 1.8.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.zyfzsi.ninebotdash;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

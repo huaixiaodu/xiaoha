@@ -25,6 +25,10 @@ struct BatterySettingsView: View {
     @State private var lanbaoMatchCodeDraft: String = ""
     @State private var showBMSScanner = false
     @State private var showXiaohaScanner = false
+    @State private var cloudTokenDraft: String = ""
+    @State private var cloudTicketDraft: String = ""
+    @State private var cloudBatteryNoDraft: String = ""
+    @State private var cloudCityDraft: String = ""
 
     private let capacityPresets: [Double] = [20, 24, 32, 45, 50, 60, 100]
 
@@ -53,6 +57,7 @@ struct BatterySettingsView: View {
             liveStatusSection
             smartBMSSection
             xiaohaSection
+            xiaohaCloudSection
             voltageSimulationSection
         }
         .navigationTitle("电量源与 BMS / 计量模块")
@@ -68,6 +73,10 @@ struct BatterySettingsView: View {
         .onAppear {
             capacityDraft = formatCapacity(controller.batterySettings.batteryCapacityAh)
             lanbaoMatchCodeDraft = controller.bmsConfig.lanbaoMatchCode
+            cloudTokenDraft = controller.xiaohaCloudConfig.token
+            cloudTicketDraft = controller.xiaohaCloudConfig.ticket
+            cloudBatteryNoDraft = controller.xiaohaCloudConfig.batteryNo
+            cloudCityDraft = controller.xiaohaCloudConfig.cityCode
         }
         .onDisappear {
             commitPendingDrafts()
@@ -98,6 +107,7 @@ struct BatterySettingsView: View {
     private func commitPendingDrafts() {
         commitCapacityDraftIfValid()
         commitLanbaoMatchCodeIfChanged()
+        commitCloudDraftsIfChanged()
     }
 
     private var liveStatusSection: some View {
@@ -535,6 +545,115 @@ struct BatterySettingsView: View {
             Text("小哈锂电（独立于车机蓝牙）")
         } footer: {
             Text("自动识别附近小哈锂电的实时电量信号，无论是否连接九号车机蓝牙均可读取；若同时连接车机蓝牙，将同时展示小哈真实电量与车机实时电压。建议绑定自己的电池以防等红灯时受邻车干扰。")
+        }
+    }
+
+    private var xiaohaCloudSection: some View {
+        Section {
+            Toggle(
+                "启用哈啰云端电量同步",
+                isOn: Binding(
+                    get: { controller.xiaohaCloudConfig.enabled },
+                    set: { enabled in
+                        var next = controller.xiaohaCloudConfig
+                        next.enabled = enabled
+                        controller.updateXiaohaCloudConfig(next)
+                    }
+                )
+            )
+
+            if controller.xiaohaCloudConfig.enabled {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("电池编号 batteryNo")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("8905088038", text: $cloudBatteryNoDraft)
+                        .keyboardType(.numberPad)
+                        .font(.subheadline.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("token（哈啰 App 抓包）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("token", text: $cloudTokenDraft)
+                        .font(.caption.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("ticket（哈啰 App 抓包）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("ticket", text: $cloudTicketDraft)
+                        .font(.caption.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("城市码 cityCode")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("010", text: $cloudCityDraft)
+                        .keyboardType(.numberPad)
+                        .font(.subheadline.monospaced())
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        commitCloudDraftsIfChanged(forceSync: true)
+                    } label: {
+                        Label("保存并立即同步", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(DS.accent)
+                    .foregroundStyle(DS.onAccent)
+
+                    Spacer()
+
+                    Button("立即同步") {
+                        commitCloudDraftsIfChanged()
+                        controller.syncXiaohaCloudNow()
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                HStack(alignment: .top) {
+                    Text("同步状态")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(controller.xiaohaCloudStatus)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+        } header: {
+            Text("小哈云端电量（哈啰换电）")
+        } footer: {
+            Text("蓝牙广播不刷新或息屏后收不到广播时，按电池编号从哈啰换电云端拉取电量（每 \(Int(controller.xiaohaCloudConfig.pollIntervalSec)) 秒一次，前台或投屏运行中生效）。开启后云端读数优先于蓝牙广播，CarPlay 右下角电量随之更新；token / ticket 过期（code 103）需从哈啰 App 重新抓包更新。")
+        }
+    }
+
+    private func commitCloudDraftsIfChanged(forceSync: Bool = false) {
+        let cfg = controller.xiaohaCloudConfig
+        let token = cloudTokenDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ticket = cloudTicketDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let batteryNo = cloudBatteryNoDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cityRaw = cloudCityDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let city = cityRaw.isEmpty ? XiaohaCloudConfig.defaultCityCode : cityRaw
+        let changed = cfg.token != token || cfg.ticket != ticket || cfg.batteryNo != batteryNo || cfg.cityCode != city
+        guard changed || forceSync else { return }
+        var next = cfg
+        next.token = token
+        next.ticket = ticket
+        next.batteryNo = batteryNo
+        next.cityCode = city
+        controller.updateXiaohaCloudConfig(next)
+        if forceSync {
+            controller.syncXiaohaCloudNow()
         }
     }
 

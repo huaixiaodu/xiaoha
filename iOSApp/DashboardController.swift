@@ -485,6 +485,8 @@ private final class RenderPipeline {
             }
 
             let allowXiaohaBgHold = curStreaming && !curForeground && bleTransport.isXiaohaBackgroundScanRestricted
+            // 云端读数在断网/接口异常时也允许保留最近一次（最长 xiaohaBackgroundHoldTimeoutSec），不回退成 --
+            let allowCloudHold = curXiaoha?.isCloudReading == true
             let bmsDevName: String? = {
                 if case .connected(let name) = bmsStateSnapshot { return name }
                 return curBmsCfg.deviceNameHint.isEmpty ? nil : curBmsCfg.deviceNameHint
@@ -500,7 +502,7 @@ private final class RenderPipeline {
                 xiaohaReading: curXiaoha,
                 config: curBatCfg,
                 uptime: now,
-                allowStaleXiaohaHold: allowXiaohaBgHold,
+                allowStaleXiaohaHold: allowXiaohaBgHold || allowCloudHold,
                 bmsEnabled: curBmsCfg.enabled,
                 bmsConnected: bmsConnected,
                 bmsTelemetry: bmsTel,
@@ -1008,6 +1010,7 @@ private final class RenderPipeline {
                 return curBmsCfg.deviceNameHint.isEmpty ? nil : curBmsCfg.deviceNameHint
             }()
             let allowXiaohaBgHold = !curForeground && (curStreaming || bleTransport.isXiaohaBackgroundScanRestricted)
+            let allowCloudHold = curXiaoha?.isCloudReading == true
             resolvedBat = batteryResolver.resolve(
                 isDemoMode: false,
                 demoPercent: nil,
@@ -1019,7 +1022,7 @@ private final class RenderPipeline {
                 xiaohaReading: curXiaoha,
                 config: curBatCfg,
                 uptime: now,
-                allowStaleXiaohaHold: allowXiaohaBgHold,
+                allowStaleXiaohaHold: allowXiaohaBgHold || allowCloudHold,
                 bmsEnabled: curBmsCfg.enabled,
                 bmsConnected: bmsConnected,
                 bmsTelemetry: bmsTel,
@@ -2218,6 +2221,10 @@ final class DashboardController: ObservableObject {
     @Published var resolvedBattery = ResolvedBatteryState()
     @Published var latestXiaohaReading: XiaohaBatteryReading?
     @Published var discoveredXiaohaReadings: [XiaohaBatteryReading] = []
+    // 小哈云端电量（哈啰换电）
+    @Published var xiaohaCloudConfig: XiaohaCloudConfig = .default
+    @Published var xiaohaCloudStatus: String = "未同步"
+    @Published var xiaohaCloudLastSample: XiaohaCloudBatterySample?
 
     // Independent external motor controller (FarDriver / future Votol / VESC / Lingbo...)
     @Published var externalControllerConfig: ExternalControllerConfig = .default
@@ -2423,6 +2430,14 @@ final class DashboardController: ObservableObject {
     private var disableDemoOnceBLEConnects: Bool = false
     private var disableDemoOnceControllerConnects: Bool = false
     private var isInBackgroundState: Bool = false
+    // 小哈云端电量（哈啰换电）：BLE 广播与云端读数分开保存，按优先级合并成 pipeline 里的小哈读数
+    private var xiaohaBLEReading: XiaohaBatteryReading?
+    private var xiaohaCloudReading: XiaohaBatteryReading?
+    private let xiaohaCloudClient = HellobikeCloudClient()
+    private var xiaohaCloudPollTask: Task<Void, Never>?
+    private var xiaohaCloudInFlight: Bool = false
+    /// 云端最近一次成功读数在本地保留多久（断网/接口异常期间不回退成 --）
+    private static let xiaohaCloudFreshHoldSec: TimeInterval = 600
     private var hasTriggeredInitialUpdateCheck: Bool = false
     private let pairingEpochLock = NSLock()
     private var _pairingSessionEpoch: UInt64 = 0
@@ -2445,6 +2460,7 @@ final class DashboardController: ObservableObject {
     )
 
     deinit {
+        xiaohaCloudPollTask?.cancel()
         wifiMonitor.cancel()
         wifiPollTimer?.invalidate()
         autoCastDelayWorkItem?.cancel()
@@ -2642,6 +2658,7 @@ final class DashboardController: ObservableObject {
         syncGearPollingModeToBLEClient()
         syncActiveThemeWallpaperToPipeline()
         applyXiaohaScannerConfig()
+        startXiaohaCloudPolling()
         startDashboardWiFiMonitor()
         logEnvironmentSnapshot(reason: "应用启动")
         sensorProvider.start()
@@ -3749,8 +3766,10 @@ final class DashboardController: ObservableObject {
             UserDefaults.standard.set(data, forKey: "nd_battery_settings")
         }
         if xiaohaTurnedOff || bindingChanged {
+            xiaohaBLEReading = nil
             latestXiaohaReading = nil
             pipeline.update(batterySettings: clamped, clearXiaohaReading: true)
+            recomputeEffectiveXiaohaReading()
         } else {
             pipeline.update(batterySettings: clamped)
         }
@@ -3778,8 +3797,8 @@ final class DashboardController: ObservableObject {
         next.xiaohaBoundPrefix = reading.devicePrefix
         next.xiaohaBoundDeviceID = reading.deviceID
         updateBatterySettings(next)
-        latestXiaohaReading = reading
-        pipeline.update(xiaohaReading: reading)
+        xiaohaBLEReading = reading
+        recomputeEffectiveXiaohaReading()
         appendLog("已绑定小哈锂电：\(reading.devicePrefix)（当前 \(reading.percent)%，RSSI=\(reading.rssi) dBm）", category: "BAT")
     }
 
@@ -3801,6 +3820,10 @@ final class DashboardController: ObservableObject {
            let decoded = try? JSONDecoder().decode(BatterySettingsConfig.self, from: data) {
             batterySettings = decoded
         }
+        if let cloudData = UserDefaults.standard.data(forKey: "nd_xiaoha_cloud"),
+           let decodedCloud = try? JSONDecoder().decode(XiaohaCloudConfig.self, from: cloudData) {
+            xiaohaCloudConfig = decodedCloud
+        }
     }
 
     private func applyXiaohaScannerConfig() {
@@ -3810,6 +3833,146 @@ final class DashboardController: ObservableObject {
             boundPrefix: batterySettings.xiaohaBoundPrefix,
             boundDeviceID: batterySettings.xiaohaBoundDeviceID
         )
+    }
+
+    // MARK: - 小哈云端电量（哈啰换电）
+
+    /// 更新云端配置并持久化；启用/改凭据/换电池时立即作废旧读数并拉一次。
+    func updateXiaohaCloudConfig(_ updated: XiaohaCloudConfig) {
+        let clamped = XiaohaCloudConfig(
+            enabled: updated.enabled,
+            token: updated.token,
+            ticket: updated.ticket,
+            batteryNo: updated.batteryNo,
+            cityCode: updated.cityCode,
+            adCode: updated.adCode,
+            pollIntervalSec: updated.pollIntervalSec
+        )
+        let wasEnabled = xiaohaCloudConfig.enabled
+        let credentialsChanged = xiaohaCloudConfig.token != clamped.token
+            || xiaohaCloudConfig.ticket != clamped.ticket
+            || xiaohaCloudConfig.batteryNo != clamped.batteryNo
+            || xiaohaCloudConfig.cityCode != clamped.cityCode
+        xiaohaCloudConfig = clamped
+        if let data = try? JSONEncoder().encode(clamped) {
+            UserDefaults.standard.set(data, forKey: "nd_xiaoha_cloud")
+        }
+        if !clamped.enabled {
+            xiaohaCloudReading = nil
+            xiaohaCloudLastSample = nil
+            xiaohaCloudStatus = "未启用"
+            recomputeEffectiveXiaohaReading()
+        } else if !wasEnabled || credentialsChanged {
+            xiaohaCloudReading = nil
+            xiaohaCloudLastSample = nil
+            xiaohaCloudStatus = clamped.isUsable ? "正在同步…" : "请先填写 token / ticket / 电池编号"
+            recomputeEffectiveXiaohaReading()
+            if clamped.isUsable {
+                Task { @MainActor [weak self] in
+                    await self?.pollXiaohaCloudIfNeeded(force: true)
+                }
+            }
+        }
+        appendLog(
+            "小哈云端配置已更新：\(clamped.enabled ? "开" : "关") | 电池=\(clamped.batteryNo) | 周期=\(Int(clamped.pollIntervalSec))s",
+            category: "BAT"
+        )
+    }
+
+    /// 设置页「立即同步」按钮。
+    func syncXiaohaCloudNow() {
+        guard xiaohaCloudConfig.isUsable else {
+            xiaohaCloudStatus = "请先填写 token / ticket / 电池编号"
+            return
+        }
+        xiaohaCloudStatus = "正在同步…"
+        Task { @MainActor [weak self] in
+            await self?.pollXiaohaCloudIfNeeded(force: true)
+        }
+    }
+
+    private func startXiaohaCloudPolling() {
+        xiaohaCloudPollTask?.cancel()
+        xiaohaCloudPollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                await self?.pollXiaohaCloudIfNeeded(force: false)
+                let interval = self?.xiaohaCloudConfig.pollIntervalSec ?? 60.0
+                let nanos = UInt64(max(15.0, interval) * 1_000_000_000.0)
+                try? await Task.sleep(nanoseconds: nanos)
+            }
+        }
+    }
+
+    /// 前台常驻同步；后台仅在投屏运行中继续同步，其余时间交给系统挂起以省电。
+    private func shouldPollXiaohaCloud() -> Bool {
+        guard xiaohaCloudConfig.isUsable else { return false }
+        if !isInBackgroundState { return true }
+        return isStreamingToNinebot
+    }
+
+    private func pollXiaohaCloudIfNeeded(force: Bool) async {
+        if xiaohaCloudConfig.enabled && !xiaohaCloudConfig.isUsable {
+            xiaohaCloudStatus = "请先填写 token / ticket / 电池编号"
+            return
+        }
+        guard force || shouldPollXiaohaCloud() else { return }
+        guard xiaohaCloudConfig.isUsable else { return }
+        guard !xiaohaCloudInFlight else { return }
+        xiaohaCloudInFlight = true
+        defer { xiaohaCloudInFlight = false }
+        let cfg = xiaohaCloudConfig
+        do {
+            let sample = try await xiaohaCloudClient.fetchBatteryLife(config: cfg)
+            applyXiaohaCloudSample(sample, config: cfg)
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            let next = "同步失败：\(message)"
+            let changed = xiaohaCloudStatus != next
+            xiaohaCloudStatus = next
+            if changed {
+                appendLog("小哈云端同步失败：\(message)", category: "BAT")
+            }
+        }
+    }
+
+    private func applyXiaohaCloudSample(_ sample: XiaohaCloudBatterySample, config: XiaohaCloudConfig) {
+        let reading = XiaohaBatteryReading(
+            percent: sample.percent,
+            devicePrefix: XiaohaBatteryReading.cloudPrefix,
+            rawName: "小哈云端 \(config.batteryNo)",
+            deviceID: "cloud:\(config.batteryNo)",
+            rssi: 0,
+            advertisedServiceUUIDs: [],
+            observedAt: sample.fetchedAt,
+            observedUptime: ProcessInfo.processInfo.systemUptime
+        )
+        let prevPct = xiaohaCloudReading?.percent
+        xiaohaCloudReading = reading
+        xiaohaCloudLastSample = sample
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm"
+        let report = sample.reportDate
+        let reportText = report.timeIntervalSince(sample.fetchedAt) < -60 ? " · 电池上报 \(df.string(from: report))" : ""
+        xiaohaCloudStatus = "已同步 \(sample.percent)%\(reportText)"
+        recomputeEffectiveXiaohaReading()
+        if prevPct != sample.percent {
+            appendLog("小哈云端电量：\(sample.percent)%（电池 \(config.batteryNo)）", category: "BAT")
+        }
+    }
+
+    /// 云端开启且读数未超保留期时云端优先；否则回退到蓝牙广播读数。
+    private func recomputeEffectiveXiaohaReading() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let cloudUsable = xiaohaCloudConfig.enabled
+            && xiaohaCloudReading != nil
+            && (now - (xiaohaCloudReading?.observedUptime ?? 0)) <= Self.xiaohaCloudFreshHoldSec
+        let effective: XiaohaBatteryReading? = cloudUsable ? xiaohaCloudReading : xiaohaBLEReading
+        latestXiaohaReading = effective
+        if let effective {
+            pipeline.update(xiaohaReading: effective)
+        } else {
+            pipeline.update(clearXiaohaReading: true)
+        }
     }
 
     private func loadStoredBLEConfig() {
@@ -3973,6 +4136,9 @@ final class DashboardController: ObservableObject {
         }
         refreshLocalIP()
         evaluateDashboardWiFiAutoTrigger(reason: "回到前台")
+        Task { @MainActor [weak self] in
+            await self?.pollXiaohaCloudIfNeeded(force: false)
+        }
     }
 
     private func startDashboardWiFiMonitor() {
@@ -4189,7 +4355,7 @@ final class DashboardController: ObservableObject {
             ("蓝牙 BMS / 计量模块", bmsMeta),
             ("BLE 0x23:0x71 开屏", "开关=\(bleProjectionTriggerEnabled ? "开(\(bleProjectionMode.shortName))" : "关") | 状态=\(tftProjectionState.statusText) | 探活应答=\(bleClient.tftProjectionStats.keepaliveRepliesSent) 次 | 退屏ACK=\(bleClient.tftProjectionStats.exitAcksSent) 次 | 仪表WiFi自动联动=\(autoConnectAndCastOnDashboardWiFi ? "开" : "关")"),
             ("TFT字体颜色", "模式=\(bleTFTNaviThemeMode.shortName) | 当前目标=\(effectiveTFTNaviThemeAppearance?.displayName ?? "不控制") | 已提交=\(bleClient.tftNaviThemeStats.sentCount) 次 | 最近=\(bleClient.tftNaviThemeStats.lastEventSummary ?? "无")"),
-            ("电量来源与电压", "\(resolvedBattery.summaryText) | 电压寄存器=\(bleTelemetry.activeVoltageSourceDesc ?? String(format: "0x%02X:0x%02X", vehicleProfile.voltageReg.board, vehicleProfile.voltageReg.register)) | 小哈=\(batterySettings.xiaohaEnabled ? "开" : "关") | 容量=\(Int(batterySettings.batteryCapacityAh))Ah | BMS能量积分=\(batterySettings.preferIntegratedSOC ? "开" : "关")"),
+            ("电量来源与电压", "\(resolvedBattery.summaryText) | 电压寄存器=\(bleTelemetry.activeVoltageSourceDesc ?? String(format: "0x%02X:0x%02X", vehicleProfile.voltageReg.board, vehicleProfile.voltageReg.register)) | 小哈=\(batterySettings.xiaohaEnabled ? "开" : "关") | 小哈云端=\(xiaohaCloudConfig.enabled ? "开(\(xiaohaCloudStatus))" : "关") | 容量=\(Int(batterySettings.batteryCapacityAh))Ah | BMS能量积分=\(batterySettings.preferIntegratedSOC ? "开" : "关")"),
             ("主题与模式", "\(activeThemeDescriptor.displayName) (\(activeThemeDescriptor.id)) · 模拟骑行=\(isDemoMode) · BLE优先=\(preferBLETelemetry) · IMU融合=\(imuFusionEnabled) · 省电模式=\(powerSavingEnabled ? "开" : "关") · 帧率=\(targetFps) FPS"),
             ("HTTP 预览", isPreviewServerRunning ? "http://\(localIP):\(activeHttpPort)" : "已关闭")
         ]
@@ -4628,10 +4794,10 @@ final class DashboardController: ObservableObject {
         bleTransport.onXiaohaReading = { [weak self] reading in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let prevPct = self.latestXiaohaReading?.percent
-                let prevPrefix = self.latestXiaohaReading?.devicePrefix
-                self.latestXiaohaReading = reading
-                self.pipeline.update(xiaohaReading: reading)
+                let prevPct = self.xiaohaBLEReading?.percent
+                let prevPrefix = self.xiaohaBLEReading?.devicePrefix
+                self.xiaohaBLEReading = reading
+                self.recomputeEffectiveXiaohaReading()
                 if prevPct != reading.percent || prevPrefix != reading.devicePrefix {
                     self.appendLog("小哈锂电广播更新：\(reading.rawName) -> \(reading.percent)% (RSSI=\(reading.rssi) dBm)", category: "BAT")
                 }

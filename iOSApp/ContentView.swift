@@ -1202,6 +1202,30 @@ struct ContentView: View {
             }
             .buttonStyle(PressableButtonStyle())
             .animation(.easeInOut(duration: 0.2), value: carPlayOn)
+            if carPlayOn {
+                HStack(spacing: 6) {
+                    ForEach([CarPlayControl.home, .back, .select, .previous, .playPause, .next, .siri, .hookSwitch], id: \.self) { control in
+                        Button {
+                            controller.pressCarPlayControl(control)
+                        } label: {
+                            VStack(spacing: 2) {
+                                Image(systemName: control.symbol).font(.caption.weight(.semibold))
+                                Text(control.title).font(.system(size: 9, weight: .medium)).lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .background(DS.surfaceHigh)
+                            .foregroundStyle(DS.accentText)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                    }
+                }
+                Text("全屏预览或电脑浏览器预览页里，直接触摸画面即可控制 CarPlay")
+                    .font(.caption2)
+                    .foregroundStyle(DS.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Button {
                 controller.toggleNinebotStreaming()
             } label: {

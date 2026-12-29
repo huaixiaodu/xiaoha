@@ -169,6 +169,20 @@ public final class HTTPPreviewServer {
     public var onSelectTheme: ((DashboardTheme) -> Void)?
     public var onSetDemoMode: ((Bool) -> Void)?
     public var onAction: ((String) -> Void)?
+    /// CarPlay 触摸回传：source 为浏览器会话标识，points 为归一化 0…1 坐标（空数组表示全部抬起）。
+    public struct CarPlayTouchPoint {
+        public let id: Int
+        public let x: Double
+        public let y: Double
+        public init(id: Int, x: Double, y: Double) {
+            self.id = id
+            self.x = x
+            self.y = y
+        }
+    }
+    public var onCarPlayTouch: ((String, [CarPlayTouchPoint]) -> Void)?
+    /// CarPlay 按键（home/back/select/knobPrevious/knobNext/previous/playPause/next/siri/hookSwitch）。
+    public var onCarPlayKey: ((String) -> Void)?
     public var onRequestLogs: (() -> String)?
     public var onRequestSnapshot: (() -> Data?)?
     public var onRequestStatus: (() -> PreviewStatusPayload?)?
@@ -443,8 +457,41 @@ public final class HTTPPreviewServer {
                              body: Data("{\"ok\":false}".utf8))
             }
 
+        case "/api/carplay/touch":
+            let source = query["source"] ?? "web"
+            let points = Self.parseCarPlayTouchPoints(query["points"] ?? "")
+            DispatchQueue.main.async { [weak self] in
+                self?.onCarPlayTouch?(source, points)
+            }
+            sendResponse(connection, status: "200 OK", contentType: "application/json",
+                         body: Data("{\"ok\":true}".utf8))
+
+        case "/api/carplay/key":
+            if let name = query["name"], !name.isEmpty {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onCarPlayKey?(name)
+                }
+                sendResponse(connection, status: "200 OK", contentType: "application/json",
+                             body: Data("{\"ok\":true,\"key\":\"\(name)\"}".utf8))
+            } else {
+                sendResponse(connection, status: "400 Bad Request", contentType: "application/json",
+                             body: Data("{\"ok\":false}".utf8))
+            }
+
         default:
             sendResponse(connection, status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
+        }
+    }
+
+    /// 解析 `id:x:y;id:x:y`（归一化 0…1）形式的触点列表；空串返回空数组（表示全部抬起）。
+    private static func parseCarPlayTouchPoints(_ raw: String) -> [CarPlayTouchPoint] {
+        raw.split(separator: ";").compactMap { item in
+            let parts = item.split(separator: ":")
+            guard parts.count == 3,
+                  let id = Int(parts[0]),
+                  let x = Double(parts[1]),
+                  let y = Double(parts[2]) else { return nil }
+            return CarPlayTouchPoint(id: id, x: min(max(x, 0), 1), y: min(max(y, 0), 1))
         }
     }
 
@@ -751,6 +798,15 @@ public final class HTTPPreviewServer {
           display: block;
           object-fit: contain;
         }
+        #cpTouch {
+          position: absolute;
+          inset: 0;
+          touch-action: none;
+          user-select: none;
+          -webkit-user-select: none;
+          -webkit-touch-callout: none;
+          cursor: crosshair;
+        }
         .controls {
           width: 100%;
           max-width: 900px;
@@ -860,6 +916,7 @@ public final class HTTPPreviewServer {
       <div class="bezel">
         <div class="screen">
           <img id="liveImg" src="/stream" alt="Ninebot 5-inch Live Dashboard" />
+          <div id="cpTouch" title="CarPlay 触摸区（在 CarPlay 画面内点击/滑动/双指可控制）"></div>
         </div>
       </div>
 
@@ -897,6 +954,17 @@ public final class HTTPPreviewServer {
           <button id="nc-pink" onclick="sendAction('nitro_color_pink')"><span style="color:#ff4cbc;">●</span> 霓虹粉</button>
           <button id="nc-ice" onclick="sendAction('nitro_color_ice')"><span style="color:#d8eeff;">●</span> 极光银</button>
           <button id="nc-prism" onclick="sendAction('nitro_color_prism')">🌈 幻彩光</button>
+        </div>
+        <div class="group">
+          <span style="font-size:12px;color:#94a3b8;align-self:center;margin-right:2px;">CarPlay 控制：</span>
+          <button onclick="carPlayKey('home')">⌂ 主页</button>
+          <button onclick="carPlayKey('back')">↩ 返回</button>
+          <button onclick="carPlayKey('select')">● 选择</button>
+          <button onclick="carPlayKey('previous')">⏮ 上一曲</button>
+          <button onclick="carPlayKey('playPause')">⏯ 播放/暂停</button>
+          <button onclick="carPlayKey('next')">⏭ 下一曲</button>
+          <button onclick="carPlayKey('siri')">🎙 Siri</button>
+          <button onclick="carPlayKey('hookSwitch')">📞 接听/挂断</button>
         </div>
       </div>
 
@@ -1039,6 +1107,62 @@ public final class HTTPPreviewServer {
         refreshLogs();
         setInterval(refreshStatus, 1000);
         setInterval(refreshLogs, 2500);
+
+        // ---- CarPlay 触摸回传：把画面上的手指归一化后发给手机（/api/carplay/touch） ----
+        const cpTouch = document.getElementById('cpTouch');
+        const liveImgEl = document.getElementById('liveImg');
+        const screenEl = document.querySelector('.screen');
+        const cpFingers = new Map();
+        let cpNextFinger = 1;
+        let cpPendingFrame = 0;
+        function cpContentRect() {
+          const box = screenEl.getBoundingClientRect();
+          const nw = liveImgEl.naturalWidth || 848;
+          const nh = liveImgEl.naturalHeight || 480;
+          const scale = Math.min(box.width / nw, box.height / nh);
+          const w = nw * scale, h = nh * scale;
+          return { left: box.left + (box.width - w) / 2, top: box.top + (box.height - h) / 2, width: w, height: h };
+        }
+        function cpFlush() {
+          cpPendingFrame = 0;
+          const r = cpContentRect();
+          const parts = [];
+          cpFingers.forEach(f => {
+            const x = Math.min(Math.max((f.cx - r.left) / Math.max(1, r.width), 0), 1);
+            const y = Math.min(Math.max((f.cy - r.top) / Math.max(1, r.height), 0), 1);
+            parts.push(f.id + ':' + x.toFixed(4) + ':' + y.toFixed(4));
+          });
+          fetch('/api/carplay/touch?source=web&points=' + encodeURIComponent(parts.join(';')), { method: 'POST' }).catch(() => {});
+        }
+        function cpQueue() {
+          if (cpPendingFrame) return;
+          cpPendingFrame = requestAnimationFrame(cpFlush);
+        }
+        cpTouch.addEventListener('pointerdown', e => {
+          e.preventDefault();
+          try { cpTouch.setPointerCapture(e.pointerId); } catch (_) {}
+          cpFingers.set(e.pointerId, { id: cpNextFinger++, cx: e.clientX, cy: e.clientY });
+          cpQueue();
+        });
+        cpTouch.addEventListener('pointermove', e => {
+          const f = cpFingers.get(e.pointerId);
+          if (!f) return;
+          f.cx = e.clientX; f.cy = e.clientY;
+          cpQueue();
+        });
+        function cpLift(e) {
+          if (!cpFingers.has(e.pointerId)) return;
+          cpFingers.delete(e.pointerId);
+          cpQueue();
+        }
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => cpTouch.addEventListener(n, cpLift));
+        cpTouch.addEventListener('contextmenu', e => e.preventDefault());
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden && cpFingers.size) { cpFingers.clear(); cpFlush(); }
+        });
+        async function carPlayKey(name) {
+          await fetch('/api/carplay/key?name=' + encodeURIComponent(name), { method: 'POST' });
+        }
       </script>
     </body>
     </html>

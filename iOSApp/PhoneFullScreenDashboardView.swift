@@ -76,6 +76,14 @@ struct PhoneFullScreenDashboardView: View {
                         handleCanvasTap()
                     }
 
+                // CarPlay 模式：透明多点触摸层盖在画面上，手指直接回传为 CarPlay HID 触摸。
+                if controller.isCarPlaySourceActive && !isTouchLocked {
+                    CarPlayTouchSurface(canvasSize: controller.carPlayTouchCanvasSize) { points in
+                        controller.sendCarPlayTouch(source: "local", points: points)
+                    }
+                    .ignoresSafeArea()
+                }
+
                 if showControls && !isTouchLocked {
                     controlsOverlay
                         .transition(.opacity)
@@ -94,7 +102,26 @@ struct PhoneFullScreenDashboardView: View {
                 OrientationController.lockLandscape()
                 let profile = makeProfile(size: geo.size, safeInsets: geo.safeAreaInsets)
                 controller.setPhoneDashboardActive(true, profile: profile)
-                scheduleAutoHide()
+                if controller.isCarPlaySourceActive {
+                    showControls = true
+                } else {
+                    scheduleAutoHide()
+                }
+            }
+            .onChange(of: controller.isCarPlaySourceActive) { active in
+                if active {
+                    autoHideTask?.cancel()
+                    showControls = true
+                } else {
+                    controller.sendCarPlayTouch(source: "local", points: [])
+                    scheduleAutoHide()
+                }
+            }
+            .onChange(of: isTouchLocked) { locked in
+                if locked {
+                    // 锁定时触摸层被移除，先把仍按住的手指全部抬起，避免 CarPlay 端残留触点。
+                    controller.sendCarPlayTouch(source: "local", points: [])
+                }
             }
             .onChange(of: geo.size) { newSize in
                 let profile = makeProfile(size: newSize, safeInsets: geo.safeAreaInsets)
@@ -115,6 +142,7 @@ struct PhoneFullScreenDashboardView: View {
             .onDisappear {
                 autoHideTask?.cancel()
                 lockHintTask?.cancel()
+                controller.sendCarPlayTouch(source: "local", points: [])
                 controller.setPhoneDashboardActive(false)
                 OrientationController.unlockToDefault()
             }
@@ -180,6 +208,8 @@ struct PhoneFullScreenDashboardView: View {
 
     private func scheduleAutoHide() {
         autoHideTask?.cancel()
+        // CarPlay 模式下画面触摸全部交给 CarPlay，点击画面不再能唤回控制条，所以控制条常驻。
+        guard !controller.isCarPlaySourceActive else { return }
         autoHideTask = Task {
             try? await Task.sleep(nanoseconds: 3_500_000_000)
             guard !Task.isCancelled else { return }
@@ -323,9 +353,49 @@ struct PhoneFullScreenDashboardView: View {
 
             Spacer()
 
-            themeSwitcherBar
-                .padding(.horizontal, 14)
-                .padding(.bottom, 10)
+            if controller.isCarPlaySourceActive {
+                carPlayKeyBar
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+            } else {
+                themeSwitcherBar
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+            }
+        }
+    }
+
+    private static let carPlayBarControls: [CarPlayControl] = [.home, .back, .select, .previous, .playPause, .next, .siri, .hookSwitch]
+
+    /// CarPlay 硬件按键条（主页/返回/选择/媒体键/Siri/接听），与 CarWithin 底部按键一致。
+    private var carPlayKeyBar: some View {
+        HStack(spacing: 8) {
+            ForEach(Self.carPlayBarControls, id: \.self) { control in
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    controller.pressCarPlayControl(control)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: control.symbol)
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(control.title)
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.66), in: Capsule())
+                    .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+            Text("触摸画面可直接控制 CarPlay")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.78))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(.black.opacity(0.5), in: Capsule())
         }
     }
 
@@ -453,6 +523,79 @@ private struct FullScreenDashboardCanvas: View {
                     .tint(.white)
             }
         }
+    }
+}
+
+/// 透明多点触摸层：把手机屏幕上的手指按显示区域（aspect-fit）归一化到 0…1 交给 CarPlay HID 触摸。
+private struct CarPlayTouchSurface: UIViewRepresentable {
+    let canvasSize: CGSize
+    let onTouches: ([TouchPoint]) -> Void
+
+    func makeUIView(context: Context) -> TouchCaptureView {
+        let view = TouchCaptureView()
+        view.backgroundColor = .clear
+        view.isMultipleTouchEnabled = true
+        view.onTouches = onTouches
+        view.canvasSize = canvasSize
+        return view
+    }
+
+    func updateUIView(_ uiView: TouchCaptureView, context: Context) {
+        uiView.onTouches = onTouches
+        uiView.canvasSize = canvasSize
+    }
+}
+
+/// 每个 UITouch 从按下到抬起保持同一个 id，CarPlay 端据此占用同一个 HID 槽位。
+private final class TouchCaptureView: UIView {
+    var onTouches: (([TouchPoint]) -> Void)?
+    var canvasSize = CGSize(width: 848, height: 480)
+    private var fingers: [ObjectIdentifier: (id: Int, touch: UITouch)] = [:]
+    private var nextFingerID = 0
+
+    private func normalized(_ touch: UITouch) -> CGPoint? {
+        let cw = max(canvasSize.width, 1), ch = max(canvasSize.height, 1)
+        let scale = min(bounds.width / cw, bounds.height / ch)
+        guard scale > 0 else { return nil }
+        let w = cw * scale, h = ch * scale
+        let rect = CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+        let point = touch.location(in: self)
+        return CGPoint(x: min(max((point.x - rect.minX) / rect.width, 0), 1),
+                       y: min(max((point.y - rect.minY) / rect.height, 0), 1))
+    }
+
+    private func publish() {
+        let points = fingers.values.sorted { $0.id < $1.id }.compactMap { finger in
+            normalized(finger.touch).map { TouchPoint(id: finger.id, x: $0.x, y: $0.y) }
+        }
+        onTouches?(points)
+    }
+
+    private func releaseAll() {
+        guard !fingers.isEmpty else { return }
+        fingers.removeAll()
+        onTouches?([])
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            fingers[ObjectIdentifier(touch)] = (nextFingerID, touch)
+            nextFingerID = (nextFingerID + 1) & 0xff
+        }
+        publish()
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { publish() }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        touches.forEach { fingers.removeValue(forKey: ObjectIdentifier($0)) }
+        publish()
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        touches.forEach { fingers.removeValue(forKey: ObjectIdentifier($0)) }
+        publish()
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { releaseAll() }
     }
 }
 #endif

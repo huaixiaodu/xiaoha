@@ -86,6 +86,39 @@ final class CarPlaySource {
         sessions.values.first(where: { $0.media != nil })?.media
     }
 
+    /// 把完整的多点触点状态（每个被占用槽位一条）作为 HID 触摸报告发给 iPhone。
+    /// 调用方负责用 TouchSlots 维护槽位与抬起；这里只做线程切换。
+    func sendTouch(_ contacts: [CarPlayInfo.TouchContact]) {
+        queue.async { [weak self] in
+            guard let self, let media = self.activeMedia else { return }
+            media.touch(contacts)
+        }
+    }
+
+    /// CarPlay 按键（主页/返回/选择/滚轮/媒体键/Siri/接听）→ HID 报告；与 CarWithin 的 pressOnQueue 一致。
+    func press(_ control: CarPlayControl) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            guard let media = self.activeMedia else {
+                self.log("CarPlay 尚未连接，无法发送「\(control.title)」")
+                return
+            }
+            let knobUp = CarPlayInfo.knobReport()
+            switch control {
+            case .home: media.pressHID(CarPlayInfo.HID.knob, CarPlayInfo.knobReport(home: true), release: knobUp)
+            case .back: media.pressHID(CarPlayInfo.HID.knob, CarPlayInfo.knobReport(back: true), release: knobUp)
+            case .select: media.pressHID(CarPlayInfo.HID.knob, CarPlayInfo.knobReport(select: true), release: knobUp)
+            case .knobPrevious: media.pressHID(CarPlayInfo.HID.knob, CarPlayInfo.knobReport(wheel: -1), release: knobUp)
+            case .knobNext: media.pressHID(CarPlayInfo.HID.knob, CarPlayInfo.knobReport(wheel: 1), release: knobUp)
+            case .previous: media.pressHID(CarPlayInfo.HID.media, Data([CarPlayInfo.MediaKey.previous.rawValue]), release: Data([0]))
+            case .playPause: media.pressHID(CarPlayInfo.HID.media, Data([CarPlayInfo.MediaKey.playPause.rawValue]), release: Data([0]))
+            case .next: media.pressHID(CarPlayInfo.HID.media, Data([CarPlayInfo.MediaKey.next.rawValue]), release: Data([0]))
+            case .siri: media.requestSiri()
+            case .hookSwitch: media.pressHID(CarPlayInfo.HID.telephony, Data([CarPlayInfo.TelephonyKey.hookSwitch.rawValue]), release: Data([0]))
+            }
+        }
+    }
+
     private func stopOnQueue() {
         generation = UUID()
         airPlayServiceRegistered = false

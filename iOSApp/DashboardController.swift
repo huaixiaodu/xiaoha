@@ -2747,6 +2747,8 @@ final class DashboardController: ObservableObject {
     @Published private(set) var carPlayStatus: String = "CarPlay 未启动"
     private var carPlaySource: CarPlaySource?
     private var carPlayControlRetries = 0
+    /// 多点触摸槽位（手机全屏预览 / 浏览器预览共用 CarPlay 的两个 HID 槽位）。
+    private var carPlayTouchSlots = TouchSlots(count: CarPlayInfo.touchContacts)
     /// CarPlay 0x4301 的 Wi-Fi 参数组（可选）：填了就把当前热点 SSID/密码放进 group 1；
     /// 留空则省略 Wi-Fi 组（同机 CarPlay 手机已在该热点上，原理上可不带）。
     @Published var carPlayWiFiSSID: String = UserDefaults.standard.string(forKey: "nd_carplay_ssid") ?? "" {
@@ -2780,6 +2782,38 @@ final class DashboardController: ObservableObject {
             carPlayControlRetries = 0
             startCarPlaySource()
         }
+    }
+
+    /// 触摸回传用的 CarPlay 画布尺寸（与 /info 里 display 的 widthPixels/heightPixels 一致）。
+    var carPlayTouchCanvasSize: CGSize {
+        let size = Self.carPlayCanvasSize(for: dashboardModel)
+        return CGSize(width: size.width, height: size.height)
+    }
+
+    /// 触摸回传：points 是相对 CarPlay 整帧的归一化坐标（0…1），source 区分手指来源（local / web-…）。
+    /// 由 TouchSlots 分配 CarPlay 的两个 HID 槽位，抬起时在原位报 up（不会先跳到左上角）。
+    func sendCarPlayTouch(source sourceID: String, points: [TouchPoint]) {
+        guard isCarPlaySourceActive, let source = carPlaySource else { return }
+        let canvas = Self.carPlayCanvasSize(for: dashboardModel)
+        let report = carPlayTouchSlots.update(source: sourceID, points: points)
+        guard !report.isEmpty else { return }
+        let maxX = Double(max(canvas.width - 1, 0))
+        let maxY = Double(max(canvas.height - 1, 0))
+        let contacts = report.map { entry in
+            CarPlayInfo.TouchContact(
+                slot: entry.slot,
+                x: UInt16(clamping: Int((min(max(entry.x, 0), 1) * maxX).rounded())),
+                y: UInt16(clamping: Int((min(max(entry.y, 0), 1) * maxY).rounded())),
+                down: entry.down
+            )
+        }
+        source.sendTouch(contacts)
+    }
+
+    /// CarPlay 按键（主页/返回/选择/滚轮/媒体键/Siri/接听）。
+    func pressCarPlayControl(_ control: CarPlayControl) {
+        guard isCarPlaySourceActive, let source = carPlaySource else { return }
+        source.press(control)
     }
 
     func startCarPlaySource() {
@@ -2821,6 +2855,7 @@ final class DashboardController: ObservableObject {
         config.ssid = ssid
         config.password = password
         if #unavailable(iOS 17.0) { config.usesLocalIOS16Compatibility = true }
+        carPlayTouchSlots.reset()
         let source = CarPlaySource(config: config, identity: identity)
         // 首轮带 Wi-Fi 组（填了 SSID 时）；自动重试轮按 iOS 16 分支做法改为省略 Wi-Fi 组。
         source.includesWiFiGroup = (carPlayControlRetries == 0)
@@ -2852,6 +2887,7 @@ final class DashboardController: ObservableObject {
             ? "CarPlay 画面区域：全幅 \(canvas.width)×\(canvas.height)"
             : "CarPlay 画面区域：\(drawn.width)×\(drawn.height) @ (\(drawn.x),\(drawn.y))，让出仪表顶栏 \(config.viewArea.top) px（仅影响 CarPlay 画面，NinebotDash 自身画面不裁）",
             category: "CARPLAY")
+        appendLog("CarPlay 触摸回传已就绪：手机全屏预览可直接触摸控制；HTTP 预览页支持触摸与主页/返回/Siri 等按键", category: "CARPLAY")
     }
 
     func stopCarPlaySource() {
@@ -2861,6 +2897,7 @@ final class DashboardController: ObservableObject {
 
     private func stopCarPlaySourceInternal(logging: Bool) {
         guard isCarPlaySourceActive || carPlaySource != nil else { return }
+        carPlayTouchSlots.reset()
         carPlaySource?.stop()
         carPlaySource = nil
         isCarPlaySourceActive = false
@@ -4614,6 +4651,20 @@ final class DashboardController: ObservableObject {
         previewServer.onStreamClientCountChanged = { [weak self] _ in
             Task { @MainActor in
                 self?.syncBackgroundPowerState()
+            }
+        }
+        previewServer.onCarPlayTouch = { [weak self] source, points in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.sendCarPlayTouch(source: "web-\(source)", points: points.map {
+                    TouchPoint(id: $0.id, x: $0.x, y: $0.y)
+                })
+            }
+        }
+        previewServer.onCarPlayKey = { [weak self] name in
+            Task { @MainActor [weak self] in
+                guard let self, let control = CarPlayControl(rawValue: name) else { return }
+                self.pressCarPlayControl(control)
             }
         }
         previewServer.onRequestSnapshot = { [weak pipelineRef] in

@@ -1164,25 +1164,6 @@ struct ContentView: View {
         let streaming = controller.isStreamingToNinebot
         let carPlayOn = controller.isCarPlaySourceActive
         return VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "wifi")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(DS.textSecondary)
-                TextField("当前 Wi-Fi 名称（可选 SSID）", text: $controller.carPlayWiFiSSID)
-                    .font(.caption)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .foregroundStyle(DS.textSecondary)
-                Divider().frame(height: 16)
-                SecureField("密码", text: $controller.carPlayWiFiPassword)
-                    .font(.caption)
-                    .foregroundStyle(DS.textSecondary)
-                    .frame(width: 84)
-            }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 36)
-            .background(DS.surfaceHigh)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             Button {
                 controller.toggleCarPlaySource()
             } label: {
@@ -1209,30 +1190,6 @@ struct ContentView: View {
             }
             .buttonStyle(PressableButtonStyle())
             .animation(.easeInOut(duration: 0.2), value: carPlayOn)
-            if carPlayOn {
-                HStack(spacing: 6) {
-                    ForEach([CarPlayControl.home, .back, .select, .previous, .playPause, .next, .siri, .hookSwitch], id: \.self) { control in
-                        Button {
-                            controller.pressCarPlayControl(control)
-                        } label: {
-                            VStack(spacing: 2) {
-                                Image(systemName: control.symbol).font(.caption.weight(.semibold))
-                                Text(control.title).font(.system(size: 9, weight: .medium)).lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .background(DS.surfaceHigh)
-                            .foregroundStyle(DS.accentText)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        }
-                        .buttonStyle(PressableButtonStyle())
-                    }
-                }
-                Text("直接触摸首页预览画面、全屏预览或电脑浏览器预览页即可控制 CarPlay")
-                    .font(.caption2)
-                    .foregroundStyle(DS.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
             Button {
                 controller.toggleNinebotStreaming()
             } label: {
@@ -2169,6 +2126,54 @@ private struct SettingsSheet: View {
                     }
                 } header: {
                     Text("仪表与投屏")
+                }
+
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "wifi")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        TextField("当前 Wi-Fi 名称（可选 SSID）", text: $controller.carPlayWiFiSSID)
+                            .font(.subheadline)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Divider().frame(height: 16)
+                        SecureField("密码", text: $controller.carPlayWiFiPassword)
+                            .font(.subheadline)
+                            .frame(width: 96)
+                    }
+                    if controller.isCarPlaySourceActive {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                            ForEach([CarPlayControl.home, .back, .select, .previous, .playPause, .next, .siri, .hookSwitch], id: \.self) { control in
+                                Button {
+                                    controller.pressCarPlayControl(control)
+                                } label: {
+                                    VStack(spacing: 3) {
+                                        Image(systemName: control.symbol).font(.caption.weight(.semibold))
+                                        Text(control.title).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(DS.surfaceHigh)
+                                    .foregroundStyle(DS.accentText)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                }
+                                .buttonStyle(PressableButtonStyle())
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        Text("触摸控制：首页预览画面、全屏预览、电脑浏览器预览页（\(controller.httpPreviewURLString)）均可直接触摸 CarPlay 画面")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("启动 CarPlay 输入源后，这里会出现主页 / 返回 / Siri 等控制按键")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("CarPlay 输入源")
+                } footer: {
+                    Text("SSID/密码用于 CarPlay 启动会话的 Wi-Fi 参数组，留空则省略；填写后启动 CarPlay 时自动保存（Keychain，不可用时退 UserDefaults），下次打开自动带出。")
                 }
 
                 Section("测速与表盘") {

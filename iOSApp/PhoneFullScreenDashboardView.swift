@@ -527,7 +527,7 @@ private struct FullScreenDashboardCanvas: View {
 }
 
 /// 透明多点触摸层：把手机屏幕上的手指按显示区域（aspect-fit）归一化到 0…1 交给 CarPlay HID 触摸。
-private struct CarPlayTouchSurface: UIViewRepresentable {
+struct CarPlayTouchSurface: UIViewRepresentable {
     let canvasSize: CGSize
     let onTouches: ([TouchPoint]) -> Void
 
@@ -547,11 +547,31 @@ private struct CarPlayTouchSurface: UIViewRepresentable {
 }
 
 /// 每个 UITouch 从按下到抬起保持同一个 id，CarPlay 端据此占用同一个 HID 槽位。
-private final class TouchCaptureView: UIView {
+/// 放在首页 ScrollView 里时，手指按在画面上会临时禁用外层滚动，避免拖动变成翻页。
+final class TouchCaptureView: UIView {
     var onTouches: (([TouchPoint]) -> Void)?
     var canvasSize = CGSize(width: 848, height: 480)
     private var fingers: [ObjectIdentifier: (id: Int, touch: UITouch)] = [:]
     private var nextFingerID = 0
+    private weak var blockingScrollView: UIScrollView?
+
+    private func setEnclosingScrollEnabled(_ enabled: Bool) {
+        if enabled {
+            blockingScrollView?.isScrollEnabled = true
+            blockingScrollView = nil
+            return
+        }
+        guard blockingScrollView == nil else { return }
+        var candidate = superview
+        while let view = candidate {
+            if let scroll = view as? UIScrollView {
+                blockingScrollView = scroll
+                scroll.isScrollEnabled = false
+                return
+            }
+            candidate = view.superview
+        }
+    }
 
     private func normalized(_ touch: UITouch) -> CGPoint? {
         let cw = max(canvasSize.width, 1), ch = max(canvasSize.height, 1)
@@ -572,12 +592,17 @@ private final class TouchCaptureView: UIView {
     }
 
     private func releaseAll() {
-        guard !fingers.isEmpty else { return }
+        if fingers.isEmpty {
+            setEnclosingScrollEnabled(true)
+            return
+        }
         fingers.removeAll()
+        setEnclosingScrollEnabled(true)
         onTouches?([])
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        setEnclosingScrollEnabled(false)
         for touch in touches {
             fingers[ObjectIdentifier(touch)] = (nextFingerID, touch)
             nextFingerID = (nextFingerID + 1) & 0xff
@@ -587,10 +612,12 @@ private final class TouchCaptureView: UIView {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { publish() }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         touches.forEach { fingers.removeValue(forKey: ObjectIdentifier($0)) }
+        if fingers.isEmpty { setEnclosingScrollEnabled(true) }
         publish()
     }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         touches.forEach { fingers.removeValue(forKey: ObjectIdentifier($0)) }
+        if fingers.isEmpty { setEnclosingScrollEnabled(true) }
         publish()
     }
     override func didMoveToWindow() {

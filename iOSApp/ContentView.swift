@@ -629,6 +629,13 @@ struct ContentView: View {
                     .onTapGesture {
                         showPhoneFullScreenDashboard = true
                     }
+                // CarPlay 模式：首页预览画面就是 CarPlay 镜像，直接触摸即可操控车机里的应用。
+                if controller.isCarPlaySourceActive {
+                    CarPlayTouchSurface(canvasSize: controller.carPlayTouchCanvasSize) { points in
+                        controller.sendCarPlayTouch(source: "local", points: points)
+                    }
+                    .aspectRatio(previewAspectRatio, contentMode: .fit)
+                }
                 VStack {
                     HStack(spacing: 6) {
                         if controller.isStreamingToNinebot {
@@ -1221,7 +1228,7 @@ struct ContentView: View {
                         .buttonStyle(PressableButtonStyle())
                     }
                 }
-                Text("全屏预览或电脑浏览器预览页里，直接触摸画面即可控制 CarPlay")
+                Text("直接触摸首页预览画面、全屏预览或电脑浏览器预览页即可控制 CarPlay")
                     .font(.caption2)
                     .foregroundStyle(DS.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

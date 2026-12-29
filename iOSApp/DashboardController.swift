@@ -4654,11 +4654,10 @@ final class DashboardController: ObservableObject {
             }
         }
         previewServer.onCarPlayTouch = { [weak self] source, points in
+            let mapped = points.map { TouchPoint(id: $0.id, x: $0.x, y: $0.y) }
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.sendCarPlayTouch(source: "web-\(source)", points: points.map {
-                    TouchPoint(id: $0.id, x: $0.x, y: $0.y)
-                })
+                self.sendCarPlayTouch(source: "web-\(source)", points: mapped)
             }
         }
         previewServer.onCarPlayKey = { [weak self] name in

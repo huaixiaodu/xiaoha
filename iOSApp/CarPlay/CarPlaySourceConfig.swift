@@ -70,6 +70,9 @@ struct CarPlaySourceConfig {
     var oemIconLabel = "NinebotDash"
     let deviceID: String
     var carLinkVehiclePort: UInt16? = nil
+    /// 排障开关：true 时不向本机 iAP2 发 0x4301 会话请求，只保留 `_airplay._tcp` 通告
+    /// 与 RTSP 监听。用于二分定位：同机 CarPlay 模拟链路里，究竟哪一半会触发系统异常。
+    var suppressSessionRequest = false
 
     /// Wi-Fi IPv4 (en0). Same rule CarWithin uses: the iPhone comes back over the
     /// same network, so the accessory address must be the Wi-Fi interface.

@@ -191,6 +191,11 @@ final class SameDeviceProbe {
     private func beginStart(_ configuration: CarPlaySourceConfig, generation run: UUID) {
         guard active, generation == run, !controlConnected, !requested else { return }
         pendingStart = nil
+        if configuration.suppressSessionRequest {
+            // 排障模式：不发 0x4301，iPhone 不会回连；让 20/45 秒兜底计时自然结束本次会话。
+            onLog?(CWL("排障模式：已跳过 0x4301 会话请求，仅保留 AirPlay 通告与 RTSP 监听"))
+            return
+        }
         do {
             try requestSession(configuration, includeWiFi: firstSendIncludesWiFi)
         } catch {

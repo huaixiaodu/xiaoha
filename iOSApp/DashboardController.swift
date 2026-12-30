@@ -2798,6 +2798,22 @@ final class DashboardController: ObservableObject {
     }
     @Published var carPlayWiFiPassword: String = ""
 
+    // MARK: CarPlay 稳定性排障开关（默认全关，行为与旧版一致；用于二分定位手机进入安全模式等系统异常）
+
+    /// 排障 A：不发 0x4301 会话请求。只保留 `_airplay._tcp` 通告与 RTSP 监听——
+    /// 若此模式下不再触发异常，说明问题出在 iAP2 会话请求/配件模拟这一半。
+    @Published var carPlayDiagNoSessionRequest: Bool = UserDefaults.standard.bool(forKey: "nd_carplay_no_4301") {
+        didSet { UserDefaults.standard.set(carPlayDiagNoSessionRequest, forKey: "nd_carplay_no_4301") }
+    }
+    /// 排障 B：控制连接超时后不再自动销毁/重建 iAP2 配件端点（减少 iapd 侧配件反复插拔）。
+    @Published var carPlayDiagNoAutoRetry: Bool = UserDefaults.standard.bool(forKey: "nd_carplay_no_retry") {
+        didSet { UserDefaults.standard.set(carPlayDiagNoAutoRetry, forKey: "nd_carplay_no_retry") }
+    }
+    /// 排障 C：0x4301 强制省略 Wi-Fi 参数组（即使填了 SSID）。
+    @Published var carPlayDiagOmitWiFi: Bool = UserDefaults.standard.bool(forKey: "nd_carplay_no_wifi") {
+        didSet { UserDefaults.standard.set(carPlayDiagOmitWiFi, forKey: "nd_carplay_no_wifi") }
+    }
+
     private static let carPlayWiFiFallbackKey = "nd_carplay_wifi_fallback"
 
     /// 先查 Keychain；TrollStore 签名访问不到 Keychain 时退回 UserDefaults（Base64）。
@@ -2897,10 +2913,12 @@ final class DashboardController: ObservableObject {
         config.ssid = ssid
         config.password = password
         if #unavailable(iOS 17.0) { config.usesLocalIOS16Compatibility = true }
+        config.suppressSessionRequest = carPlayDiagNoSessionRequest
         carPlayTouchSlots.reset()
         let source = CarPlaySource(config: config, identity: identity)
         // 首轮带 Wi-Fi 组（填了 SSID 时）；自动重试轮按 iOS 16 分支做法改为省略 Wi-Fi 组。
-        source.includesWiFiGroup = (carPlayControlRetries == 0)
+        // 排障 C：强制省略时无论填没填 SSID 都不带 Wi-Fi 组。
+        source.includesWiFiGroup = (carPlayControlRetries == 0) && !carPlayDiagOmitWiFi
         let pipeline = self.pipeline
         source.onLog = { [weak self] message in
             DispatchQueue.main.async { self?.appendLog(message, category: "CARPLAY") }
@@ -2925,6 +2943,13 @@ final class DashboardController: ObservableObject {
         appendLog(ssid.isEmpty
             ? "CarPlay 0x4301 Wi-Fi 参数组：省略（未填 SSID）。若 8 秒内无回连，建议在输入框填入当前 Wi-Fi 名称与密码后重试"
             : "CarPlay 0x4301 Wi-Fi 参数组：使用 SSID「\(ssid)」（密码 \(password.count) 位）", category: "CARPLAY")
+        if carPlayDiagNoSessionRequest || carPlayDiagNoAutoRetry || carPlayDiagOmitWiFi {
+            var flags: [String] = []
+            if carPlayDiagNoSessionRequest { flags.append("不发0x4301") }
+            if carPlayDiagNoAutoRetry { flags.append("超时不重建端点") }
+            if carPlayDiagOmitWiFi { flags.append("强制省略Wi-Fi组") }
+            appendLog("CarPlay 排障模式生效：\(flags.joined(separator: "、"))", category: "CARPLAY")
+        }
         let drawn = config.viewArea.rect(width: canvas.width, height: canvas.height)
         appendLog(config.viewArea.isFull
             ? "CarPlay 画面区域：全幅 \(canvas.width)×\(canvas.height)"
@@ -2954,6 +2979,11 @@ final class DashboardController: ObservableObject {
     /// 最多两轮；第二轮同时更换 AirPlay pi/pk。超过两轮后保留当前监听等待迟到的回连。
     private func retryCarPlayAfterControlTimeout(_ message: String) {
         guard isCarPlaySourceActive else { return }
+        if carPlayDiagNoAutoRetry {
+            appendLog("\(message)：排障模式已开启，不自动销毁/重建配件端点；请手动停止 CarPlay 后再启动", category: "CARPLAY")
+            carPlayStatus = "CarPlay 控制连接未建立（排障模式：不自动重试）"
+            return
+        }
         guard carPlayControlRetries < 2 else {
             appendLog("\(message)：控制连接连续失败 \(carPlayControlRetries) 轮，停止自动重试；请关闭再打开 Wi-Fi 后重试", category: "CARPLAY")
             carPlayStatus = "CarPlay 控制连接未建立，请关闭再打开 Wi-Fi 后重试"

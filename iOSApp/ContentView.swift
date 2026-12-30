@@ -2145,6 +2145,15 @@ private struct SettingsSheet: View {
                     Toggle(isOn: $controller.carPlayHUDEnabled) {
                         SettingsLabel(title: "右下角显示电量 / 功率", subtitle: "CarPlay 画面让出顶栏和右悬浮框后，右下空闲区用 NinebotDash 遥测自绘电量与功率", icon: "battery.75", tint: DS.green)
                     }
+                    Toggle(isOn: $controller.carPlayDiagNoSessionRequest) {
+                        SettingsLabel(title: "排障 A：不发 0x4301", subtitle: "只通告 AirPlay 服务并监听 7000 端口，不向系统发 CarPlay 会话请求；用于二分定位触发系统异常的环节（开启后无法真正投屏，改动后需重新启动 CarPlay）", icon: "stethoscope", tint: DS.amber)
+                    }
+                    Toggle(isOn: $controller.carPlayDiagNoAutoRetry) {
+                        SettingsLabel(title: "排障 B：超时不重建配件端点", subtitle: "控制连接超时后不再自动销毁并重建 iAP2 配件端点，减少系统侧配件反复插拔（改动后需重新启动 CarPlay）", icon: "stethoscope", tint: DS.amber)
+                    }
+                    Toggle(isOn: $controller.carPlayDiagOmitWiFi) {
+                        SettingsLabel(title: "排障 C：强制省略 Wi-Fi 参数组", subtitle: "即使填了 SSID/密码，0x4301 会话请求也不携带 Wi-Fi 参数组（改动后需重新启动 CarPlay）", icon: "stethoscope", tint: DS.amber)
+                    }
                     if controller.isCarPlaySourceActive {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                             ForEach([CarPlayControl.home, .back, .select, .previous, .playPause, .next, .siri, .hookSwitch], id: \.self) { control in
@@ -2176,7 +2185,7 @@ private struct SettingsSheet: View {
                 } header: {
                     Text("CarPlay 输入源")
                 } footer: {
-                    Text("SSID/密码用于 CarPlay 启动会话的 Wi-Fi 参数组，留空则省略；填写后启动 CarPlay 时自动保存（Keychain，不可用时退 UserDefaults），下次打开自动带出。")
+                    Text("SSID/密码用于 CarPlay 启动会话的 Wi-Fi 参数组，留空则省略；填写后启动 CarPlay 时自动保存（Keychain，不可用时退 UserDefaults），下次打开自动带出。排障 A/B/C 默认关闭；若手机反复进入安全模式，先单开 A 观察，再单开 B、C 逐项二分，并把「设置→隐私与安全性→分析与改进→分析数据」里 SpringBoard/iapd/carplayd 开头的 .ips 日志发给开发者。")
                 }
 
                 Section("测速与表盘") {
